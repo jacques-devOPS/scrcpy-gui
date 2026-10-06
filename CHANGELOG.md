@@ -1,0 +1,443 @@
+# Changelog
+
+All notable changes to scrcpy GUI, newest first. Each version lists what was added, changed, fixed or removed relative to the one before it.
+
+---
+
+## 1.1.28
+
+### Changed
+- README console description reworded in general terms.
+
+## 1.1.27
+
+### Changed
+- **Route audio to PC** is off by default: sound stays on the phone unless enabled. A previously saved preference is kept.
+
+### Added
+- `.gitignore`, keeping compiled executables, installers and runtime data out of the repository.
+
+## 1.1.26
+
+### Added
+- **Lock aspect ratio** setting. Unticking it lets mirror windows be resized to any shape (`--no-window-aspect-ratio-lock`).
+- **Window fit** setting: Letterbox, Stretched or Unscaled (`--render-fit`).
+- Both require scrcpy 4.0 or later, and pass nothing to scrcpy while left at their defaults.
+
+### Fixed
+- "Save settings" and "Check for scrcpy updates" sat at different heights.
+
+## 1.1.25
+
+### Changed
+- Bookmark columns fit their content: IP is always wide enough for any address, Serial is sized to the longest serial and ends flush with the right edge, and Name takes the remaining width. Recalculated whenever the list's width changes.
+- Bookmark-row button width is taken from the widest label as Windows measures it. The window's default and minimum width follow from it: 400 or wider, just enough for every label in full.
+
+### Fixed
+- Long IP addresses were cut off in the bookmark list.
+- "Save layout" displayed as "Save": the label wrapped at the fixed button width set in 1.1.24.
+
+## 1.1.24
+
+### Changed
+- The window opens at 400 × 420, its minimum size.
+- Bookmark columns default to 166 / 80 / 85 (Name, IP, Serial).
+- The five bookmark-row buttons share one fixed width, so all fit on one row at the minimum window width.
+- Save layout reports "None open" when there is nothing to save.
+
+### Fixed
+- At narrow window widths the Add button wrapped onto a hidden second row.
+
+## 1.1.23
+
+### Changed
+- Bookmark right-click menu offers **Mirror** and **DeX**, matching the bookmark buttons. Connecting happens as part of each.
+
+### Removed
+- The connection-only **Connect** item and **Connect + mirror** from the bookmark menu.
+
+## 1.1.22
+
+### Added
+- `CHANGELOG.md`.
+
+## 1.1.21
+
+### Changed
+- Bookmark columns are now **Name | IP | Serial**. Model is still stored, no longer displayed.
+- Name and IP belong to the user; model and serial belong to the device, and are refreshed from adb whenever it is connected at the bookmarked IP.
+
+### Added
+- Hardware serial read over WiFi (`ro.serialno`), in the same shell call as the model.
+- Layouts saved under a bookmark name move to its serial automatically when the serial first appears.
+
+### Removed
+- "Edit model" from the bookmark menu. The serial column is not editable.
+
+## 1.1.20
+
+### Fixed
+- MSI build error WIX0230: the program component now carries a fixed GUID, as WiX requires for components holding files with a registry key path.
+
+## 1.1.19
+
+### Added
+- Per-user MSI installer (WiX v5): installs to `%LOCALAPPDATA%\Programs\scrcpy GUI` without administrator rights, with a Start menu entry and a desktop shortcut. Upgrades in place; data in `%APPDATA%\scrcpyGUI` is kept on uninstall.
+- `build-msi.bat`, which reads the version from the source.
+- `build-gui.bat` continues into the MSI build when WiX is installed.
+
+## 1.1.18
+
+### Changed
+- Profile build data folder moved to `%APPDATA%\scrcpyGUI`.
+
+## 1.1.17
+
+### Added
+- Two builds from one source: `scrcpy-gui.exe` keeps its data beside itself; `scrcpy-gui-profile.exe` keeps it in the user profile and runs from anywhere.
+- scrcpy update check, monthly and on demand from **Check for scrcpy updates** in Settings. Updates only with consent, are refused while any mirror is open, stop the adb server before replacing files, and install the exact release that was offered.
+- Active data folder shown on the second console line.
+
+### Changed
+- Release lookups time out after 10 seconds.
+
+## 1.1.16
+
+### Changed
+- The bookmark-row DeX button uses the same launch path as the Devices panel: a selected bookmark launches directly, nothing selected opens the target picker.
+
+## 1.1.15
+
+### Added
+- DeX button in the bookmark row.
+
+### Removed
+- Remove button from the bookmark row. Delete remains in the right-click menu.
+
+## 1.1.14
+
+### Changed
+- Bookmark names accept any character except `|`.
+
+### Added
+- IPv4 validation when adding or editing a bookmark.
+- Add, rename and edit failures shown as dialogs.
+
+### Fixed
+- Adding a bookmark with a rejected name appeared to do nothing, since the error only reached the collapsed console.
+
+## 1.1.13
+
+### Fixed
+- Bookmarks appeared long after launch: they are now painted as soon as the file is read, ahead of device enumeration and network checks.
+
+### Changed
+- Bookmark selection is preserved across refreshes.
+
+## 1.1.12
+
+### Changed
+- **Connect all** became **Mirror all**: connects and mirrors every bookmark, staggered, skipping devices already on screen, and finishes with a summary line.
+
+## 1.1.11
+
+### Fixed
+- Reconnect button sized to its label instead of filling the toolbar.
+
+### Added
+- MIT licence, credits in the README and source header, and a third-party note on scrcpy and adb.
+
+## 1.1.10
+
+### Changed
+- Console banner reads `by JS (free & open source)`.
+
+## 1.1.9
+
+### Changed
+- Console banner reads `free & open source`.
+
+## 1.1.8
+
+### Changed
+- Console banner shortened.
+
+## 1.1.7
+
+### Fixed
+- Console button now the same size as the other bookmark buttons, with space reserved so they cannot overlap.
+
+## 1.1.6
+
+### Fixed
+- Only one bookmark button was visible; the button row had collapsed to a single button's width.
+
+## 1.1.5
+
+### Changed
+- Console toggle placed on the bookmark button row, aligned right.
+
+### Fixed
+- Focus outline drawn on the console toggle at launch.
+
+## 1.1.4
+
+### Fixed
+- Empty space beneath the button rows.
+- Console toggle drawn with a pressed outline.
+
+## 1.1.3
+
+### Added
+- Save layout confirms its result on the button and in the status line.
+
+## 1.1.2
+
+### Changed
+- "Save window pos" renamed **Save layout**.
+- Console toggle moved out of the toolbar, labelled with a chevron showing its state.
+
+## 1.1.1
+
+### Changed
+- Save layout moved to the main window, and saves every open mirror at once — no selection needed.
+
+### Fixed
+- A long device name on the Reconnect button overlapped the toolbar toggles.
+
+## 1.1.0
+
+### Changed
+- Passport layout: the window is the bookmark list, with Settings as a tab. Devices and Active sessions moved to a panel that slides out on demand.
+- Console became a collapsible row beneath the main body.
+
+### Removed
+- Connect button from the bookmark row; double-click connects and mirrors.
+
+## 1.0.29
+
+### Added
+- Bookmarks store the device serial as a fourth field (`name|ip|model|serial`). Two- and three-field lines still load.
+- Window layouts keyed to the serial, and found under any of a device's names.
+- Bookmarked devices keep their name when their IP changes.
+- Serial filled in automatically when a device is seen over USB.
+
+## 1.0.28
+
+### Removed
+- Migration from the settings files used before 1.0.16.
+
+## 1.0.27
+
+### Fixed
+- Panels shifted by a few pixels whenever the console was toggled. Row heights are now fixed, so only the console row changes.
+
+## 1.0.26
+
+### Fixed
+- Toolbar toggles still moved when the side panel opened or the window was resized.
+
+## 1.0.25
+
+### Changed
+- Side panel split into Bookmarks and Settings tabs, giving bookmarks the full height. Dragging a device switches to the Bookmarks tab.
+
+## 1.0.24
+
+### Changed
+- Console and side panel start collapsed. First run no longer opens the side panel.
+
+## 1.0.23
+
+### Changed
+- Shorter reachability verdicts: `wireless ready`, `PC cannot reach this IP`, `no IP - phone WiFi off`.
+- "Sessions" renamed **Active sessions**.
+
+## 1.0.22
+
+### Added
+- Consent dialog before downloading scrcpy. Declining explains how to supply a copy manually.
+
+### Changed
+- Toolbar toggles no longer jump when the side panel opens.
+- Hiding the console shrinks the window instead of stretching the panels.
+
+### Removed
+- Leftover dashboard autostart setting.
+
+## 1.0.21
+
+### Changed
+- DeX resolution and DPI split into two independent editable fields, each with presets.
+
+### Fixed
+- Settings group label named the old settings file.
+
+## 1.0.20
+
+### Added
+- Attribution in the source header, the executable's properties and the console banner.
+
+## 1.0.19
+
+### Added
+- Application icon, embedded in the executable.
+
+### Fixed
+- Saved window positions were not applied on USB launches. A bookmarked phone now carries its bookmark name on every launch path.
+
+## 1.0.18
+
+### Added
+- Console toggle.
+
+### Changed
+- Smaller minimum window size.
+
+## 1.0.17
+
+### Added
+- **Route audio to PC** setting; turning it off launches with `--no-audio`.
+- Console **Clear** button.
+
+## 1.0.16
+
+### Added
+- Double-clicking a reachable USB device switches it to wireless through the cable before mirroring, so the cable can be removed.
+
+### Changed
+- Settings, last target and window positions consolidated into `pref.ini`, migrating and removing the three older files.
+- The unreachable message names access-point client isolation as a possible cause.
+
+## 1.0.15
+
+### Fixed
+- Sessions missing from the list, and kills unreliable, for mirrors launched with a hidden console. Window titles are now read directly from the desktop.
+- New mirrors appeared only after a manual refresh.
+
+## 1.0.14
+
+### Added
+- **Kill selected**, **Kill device** and **Kill all** (with confirmation).
+- **Save window pos** for mirror sessions.
+- **Reconnect last**, remembered across restarts.
+
+## 1.0.13
+
+### Fixed
+- An edited bookmark model reverted on the next refresh. Refresh now fills the model only when it is empty.
+
+## 1.0.12
+
+### Added
+- Route selection for bookmark launches: existing wireless connection, then wireless if reachable, then USB matched by IP, then USB matched by model — updating a stale bookmark IP.
+
+## 1.0.11
+
+### Changed
+- Version numbering moved to 1.0.x.
+
+### Added
+- Mirror and DeX with nothing selected open a target picker.
+
+### Fixed
+- Double-clicking a bookmark or device did not always act on the row under the cursor.
+
+## 0.10.0
+
+### Changed
+- Double-click launches: a device mirrors, a bookmark connects then mirrors.
+- A device counts as reachable if it answers a ping, not only by subnet. The PC's own addresses are printed at startup.
+
+### Added
+- Bookmark right-click menu: Connect, Connect + mirror, Edit name, Edit IP, Edit model, Delete.
+
+### Removed
+- **Go wireless** button; connecting now switches to wireless automatically.
+
+## 0.9.0
+
+### Changed
+- Bookmarks edited in place, one cell at a time, with validation per field.
+
+### Removed
+- Edit button.
+
+## 0.8.1
+
+### Changed
+- Bookmark names accept spaces.
+
+## 0.8.0
+
+### Added
+- Comment column explaining each device's wireless verdict.
+- Model column for bookmarks, captured when bookmarking and filled in from connected devices.
+
+### Changed
+- Edit renames only.
+
+### Fixed
+- Edit button clipped by a button strip that was too short.
+
+## 0.7.0
+
+### Added
+- IP colour verdict: green for the same network, red for a different one, grey for no IP.
+- Edit button for bookmarks.
+
+### Changed
+- Dragging a device onto the bookmarks, or pressing Bookmark, saves immediately with a generated name. Duplicate IPs are refused.
+
+## 0.6.0
+
+### Added
+- IP column for USB devices, read over the cable.
+- Bookmark button on device rows.
+- Connecting a bookmark switches to wireless through a matching USB cable when needed.
+
+### Fixed
+- Drops onto the bookmark list did not register.
+
+## 0.5.2
+
+### Changed
+- Panel expander fixed to the toolbar's right edge.
+- Dragging a device opens the side panel during the drag.
+
+## 0.5.1
+
+### Changed
+- Archive extraction handled by PowerShell, so builds need only the default references.
+
+## 0.5.0
+
+### Changed
+- Output panel renamed **Console**, echoing every adb and scrcpy command with its output.
+- Bookmarks and Settings share a single `>>` expander.
+
+## 0.4.0
+
+### Added
+- First-run progress window with real download percentage.
+- Single-instance lock.
+
+## 0.3.1
+
+### Added
+- Version number shown in the title bar and console.
+
+## 0.3.0
+
+### Changed
+- Standalone application: dependency download, the connect ladder, USB promote, hidden-console launch, virtual display slots, sessions and kills all moved into the program. The batch manager is no longer required.
+
+## 0.2.0
+
+### Changed
+- Sessions shown as separate Device and Role columns.
+
+## 0.1.0
+
+### Added
+- First release: a WinForms interface with Devices, Bookmarks, Sessions and Settings panels, driving the batch manager, and compiled with the compiler built into Windows.

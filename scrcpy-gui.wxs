@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  scrcpy GUI - Windows Installer definition (WiX Toolset v5)
+  Built by build-msi.bat, which passes the version read from scrcpy-gui.cs.
+
+  Per-user install: no administrator rights, nothing outside the user's
+  profile.
+    Program     %LOCALAPPDATA%\Programs\scrcpy GUI   (Windows' per-user
+                                                      program folder)
+    Data        %APPDATA%\scrcpyGUI                  (profile build; kept
+                                                      on uninstall)
+    Shortcuts   Start menu and desktop, current user only
+
+  Per-user packages must key every component on an HKCU registry value
+  rather than a file, and remove any folder they create in the profile.
+  That is what the RegistryValue and RemoveFolder elements below are for.
+
+  UpgradeCode identifies the product across every version. It must NEVER
+  change, or new versions will install alongside old ones instead of
+  replacing them.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="scrcpy GUI"
+           Manufacturer="Jacques Sabah"
+           Version="$(Version)"
+           UpgradeCode="8C66DED8-E876-4B91-B252-B03ECFE6071B"
+           Scope="perUser">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of scrcpy GUI is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="scrcpy-gui.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/jacques-devOPS/scrcpy-gui" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="scrcpy GUI" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="scrcpy GUI">
+
+      <!-- Fixed GUID: WiX cannot generate one for a component holding files
+           with a registry key path, which per-user packages require. Keep it
+           unchanged across versions, like the UpgradeCode. -->
+      <Component Id="AppFiles" Directory="INSTALLFOLDER" Guid="9C351635-43E1-4BBC-B004-81C99930C9AD">
+        <File Id="AppExe" Source="scrcpy-gui-profile.exe" Name="scrcpy-gui.exe" />
+        <File Id="License" Source="LICENSE" Name="LICENSE.txt" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <!-- Removed only if empty: other apps install to Programs too. -->
+        <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Jacques Sabah\scrcpy GUI"
+                       Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </Component>
+
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="scrcpy GUI"
+                  Description="Mirror and control Android devices"
+                  Target="[INSTALLFOLDER]scrcpy-gui.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Jacques Sabah\scrcpy GUI"
+                       Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcut" Directory="DesktopFolder">
+        <Shortcut Id="DesktopShortcut"
+                  Name="scrcpy GUI"
+                  Description="Mirror and control Android devices"
+                  Target="[INSTALLFOLDER]scrcpy-gui.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Jacques Sabah\scrcpy GUI"
+                       Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+    </Feature>
+  </Package>
+</Wix>

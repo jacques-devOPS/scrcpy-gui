@@ -1,0 +1,13 @@
+# Build outputs - produced by build-gui.bat and build-msi.bat
+*.exe
+*.msi
+*.wixpdb
+*.cab
+obj/
+bin/
+
+# Runtime data written beside the portable build
+pref.ini
+bookmarks.txt
+scrcpy-server
+*.dll

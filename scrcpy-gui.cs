@@ -1,8 +1,15 @@
 // ============================================================
-//  scrcpy GUI v1.0.20 - user interface wrapper for scrcpy
-//    Free and opensource. Idea and implementation by Jacques Sabah.
+//  scrcpy GUI v1.1.28 - user interface wrapper for scrcpy
+//    Idea and implementation by Jacques Sabah
+//    GUI suggestion by Sam Trindade
+//    AI generated code. Free and open source - MIT licence.
 //  Target: .NET Framework 4.5+
 //  Compile: build-gui.bat (uses %WINDIR% csc.exe, no SDK needed)
+//    One source, two builds:
+//    scrcpy-gui.exe          data and scrcpy beside the executable
+//    scrcpy-gui-profile.exe  data and scrcpy in %APPDATA%\scrcpyGUI,
+//                            so the executable runs from anywhere
+//                            (compiled with /define:PROFILE_BUILD)
 //
 //  The full manager engine is native C# application:
 //  - Dependency bootstrap: missing/broken scrcpy or adb:
@@ -19,12 +26,13 @@
 //    hidden console via CreateNoWindow (VBS retired),
 //    window-title registry "[label] Mirror|VD1..3", 3 VD max.
 //  - Sessions read from live scrcpy process titles.
-//  - Portable bookmarks.txt and scrcpy-settings.ini
+//  - Portable bookmarks.txt and pref.ini
 // ============================================================
 using System;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Drawing;
 using System.IO;
 using System.Net;
@@ -37,9 +45,9 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("User interface wrapper for scrcpy. Idea and implementation by Jacques Sabah.")]
 [assembly: AssemblyCompany("Jacques Sabah")]
 [assembly: AssemblyProduct("scrcpy GUI")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. Free and open source.")]
-[assembly: AssemblyVersion("1.0.20.0")]
-[assembly: AssemblyFileVersion("1.0.20.0")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. MIT licence.")]
+[assembly: AssemblyVersion("1.1.28.0")]
+[assembly: AssemblyFileVersion("1.1.28.0")]
 
 namespace ScrcpyGui
 {
@@ -85,35 +93,58 @@ namespace ScrcpyGui
     public class MainForm : Form
     {
         // Versioning: 1.0.x, last digit increments on every delivery.
-        const string GuiVersion = "1.0.20";
+        const string GuiVersion = "1.1.28";
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
-        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAutostart = "0", prefAudio = "1";
-        volatile bool audioOnCached = true;
+        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox";
+        volatile bool audioOnCached = false;   // audio stays on the phone unless enabled
+        // Window sizing, both read at launch from background threads.
+        volatile bool aspectLockCached = true;
+        volatile string renderFitCached = "letterbox";
         const string BmFile = "bookmarks.txt";
         const string FallbackVer = "v3.3.4";
         const int Port = 5555;
         const string NtArg = "--screen-off-timeout=2147483";
-        const int LeftWidth = 700;
-        const int SideWidth = 340;
+        // Passport layout: the window IS the bookmark list. Devices and
+        // sessions live in a panel that slides out to the right on demand.
+        // Default window = minimum window, as compact as the bookmark button
+        // row allows: at least 400 x 420, wider only if the measured buttons
+        // need it. The toolbar toggles are pinned from mainWidth, so it tracks
+        // the default width or they would move when the Devices panel opens.
+        int mainWidth = 380;
+        const int DefaultHeight = 420;
+        // Bookmark-row buttons share one width, taken from WinForms' own
+        // measure of the widest label, so no label can wrap or clip.
+        int bmBtnWidth = 64;
+        // Space between the window's outer width and the button row inside it
+        // (frame, tab, group box), measured from the running window.
+        const int RowChrome = 48;
+        const int PanelWidth = 700;
+
+        const int ConsoleHeight = 170;
+        const int SessionsHeight = 165;
 
         ListView lvDevices, lvBookmarks, lvSessions;
         TextBox txtOutput;
         Button btnRefresh, btnMirror, btnVd, btnKillSel, btnKillDev, btnKillAll, btnBookmarkDev, btnSaveGeom;
-        Button btnConnect, btnConnectAll, btnBmAdd, btnBmRemove;
+        Button btnConnectAll, btnBmDex, btnBmAdd;
+        System.Windows.Forms.Timer saveFlashTimer;
         TextBox bmEditBox;
         ListViewItem bmEditItem;
         int bmEditCol;
-        CheckBox chkConsole, chkAutostart, chkAudio;
-        CheckBox tgConsole;
+        CheckBox chkConsole, chkAudio, chkLockAspect;
+        RadioButton rbFitLetterbox, rbFitStretched, rbFitUnscaled;
+        Button tgConsole;
+        bool consoleOpen;
         GroupBox gbOutRef;
         TableLayoutPanel leftPanelRef;
-        ComboBox cmbResolution, cmbMode;
-        Button btnSaveSettings;
+        ComboBox cmbResolution, cmbDpi, cmbMode;
+        Button btnSaveSettings, btnCheckUpdate;
         CheckBox tgSide;
         Panel sidePanel;
         GroupBox gbBm, gbSet;
+        TabControl sideTabs;
         Label lblStatus, lblAdb;
         Button btnLast;
         string lastLabel, lastIp;
@@ -166,16 +197,29 @@ namespace ScrcpyGui
 
         public MainForm()
         {
+#if PROFILE_BUILD
+            // Profile build: binaries, bookmarks and preferences live in the
+            // roaming application data folder, so the executable itself can
+            // run from anywhere.
+            baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "scrcpyGUI");
+            try { Directory.CreateDirectory(baseDir); } catch { }
+#else
             baseDir = AppDomain.CurrentDomain.BaseDirectory;
+#endif
             adbPath = Path.Combine(baseDir, "adb.exe");
             scrcpyPath = Path.Combine(baseDir, "scrcpy.exe");
             Text = "scrcpy Manager GUI v" + GuiVersion;
-            MinimumSize = new Size(520, 420);
-            Width = LeftWidth + 20;
-            Height = 620;
+            Height = DefaultHeight;   // console starts collapsed
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             BuildUi();
+            // The button widths are known only once the buttons exist: size
+            // the window to the narrowest width that keeps all five on one row.
+            int w = Math.Max(400, 5 * (bmBtnWidth + 4) + RowChrome);
+            mainWidth = w - 20;
+            MinimumSize = new Size(w, DefaultHeight);
+            Width = w;
+            PositionToolbarToggles();
             Load += OnFormLoad;
         }
 
@@ -187,41 +231,52 @@ namespace ScrcpyGui
             toolbar.Height = 32;
             toolbar.Padding = new Padding(0, 3, 8, 3);
             lblAdb = new Label { Text = "ADB: ...", AutoSize = true, Location = new Point(8, 9) };
+            // Fixed box with ellipsis: a long device name must not slide under
+            // the toggles, which sit at a fixed x.
             btnLast = new Button
             {
-                Text = "Reconnect last", AutoSize = true, Location = new Point(150, 4),
+                Text = "Reconnect last", AutoSize = false, AutoEllipsis = true,
+                Location = new Point(150, 4), Height = 24,
                 Visible = false
             };
             btnLast.Click += delegate { ReconnectLast(); };
+            // Anchored left with an explicit Left so they stay put when the
+            // side panel opens (the window widens; these must not travel).
             tgSide = new CheckBox
             {
-                Text = ">>", Appearance = Appearance.Button,
-                AutoSize = false, Width = 42, Dock = DockStyle.Right,
+                Text = "Devices >>", Appearance = Appearance.Button,
+                AutoSize = false, Width = 84, Height = 24, Top = 3,
                 TextAlign = ContentAlignment.MiddleCenter
             };
-            tgConsole = new CheckBox
+            // The console toggle lives at the bottom of the main body, next to
+            // the bookmark buttons, pointing down at what it opens.
+            tgConsole = new Button
             {
-                Text = "Console", Appearance = Appearance.Button,
-                AutoSize = false, Width = 68, Dock = DockStyle.Right,
-                TextAlign = ContentAlignment.MiddleCenter, Checked = true
+                Text = "Console v", AutoSize = false, Size = new Size(bmBtnWidth, 23),
+                Margin = new Padding(2), TabStop = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
-            tgConsole.CheckedChanged += delegate { UpdateConsoleVisibility(); };
+            tgConsole.Click += delegate
+            {
+                consoleOpen = !consoleOpen;
+                UpdateConsoleVisibility();
+            };
             toolbar.Controls.Add(lblAdb);
             toolbar.Controls.Add(btnLast);
-            toolbar.Controls.Add(tgConsole);
             toolbar.Controls.Add(tgSide);
 
             lblStatus = new Label { Dock = DockStyle.Bottom, Height = 18, Text = "Ready" };
 
-            var leftPanel = new TableLayoutPanel();
-            leftPanel.Dock = DockStyle.Fill;
-            leftPanel.ColumnCount = 1;
-            leftPanel.RowCount = 3;
-            leftPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
-            leftPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
-            leftPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
+            // Slide-out panel: Devices over Active sessions. Sessions is a
+            // fixed height, Devices absorbs the slack.
+            var devPanel = new TableLayoutPanel();
+            devPanel.Dock = DockStyle.Fill;
+            devPanel.ColumnCount = 1;
+            devPanel.RowCount = 2;
+            devPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            devPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, SessionsHeight));
 
-            var gbDev = MakeGroup("Devices  (drag a row onto Bookmarks to save it)");
+            var gbDev = MakeGroup("Devices  (drag a row left onto Bookmarks to save it)");
             lvDevices = MakeList(new string[] { "Type", "Serial", "Model", "IP", "Comment" }, new int[] { 45, 130, 110, 95, 250 });
             lvDevices.ItemDrag += OnDeviceItemDrag;
             lvDevices.MouseDoubleClick += delegate (object sn, MouseEventArgs ev)
@@ -238,20 +293,20 @@ namespace ScrcpyGui
             btnBookmarkDev = MakeBtn("Bookmark", devButtons);
             gbDev.Controls.Add(lvDevices);
             gbDev.Controls.Add(devButtons);
-            leftPanel.Controls.Add(gbDev, 0, 0);
+            devPanel.Controls.Add(gbDev, 0, 0);
 
-            var gbSess = MakeGroup("Sessions  (running scrcpy windows)");
+            var gbSess = MakeGroup("Active sessions  (running scrcpy windows)");
             lvSessions = MakeList(new string[] { "Device", "Role" }, new int[] { 220, 90 });
-            var sessButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 66 };
-            btnSaveGeom = MakeBtn("Save window pos", sessButtons);
+            var sessButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34 };
             btnKillSel = MakeBtn("Kill selected", sessButtons);
             btnKillDev = MakeBtn("Kill device", sessButtons);
             btnKillAll = MakeBtn("Kill all", sessButtons);
             gbSess.Controls.Add(lvSessions);
             gbSess.Controls.Add(sessButtons);
-            leftPanel.Controls.Add(gbSess, 0, 1);
+            devPanel.Controls.Add(gbSess, 0, 1);
 
             var gbOut = MakeGroup("Console");
+            gbOut.Visible = false;          // console starts collapsed
             gbOutRef = gbOut;
             txtOutput = new TextBox
             {
@@ -264,14 +319,12 @@ namespace ScrcpyGui
             btnClearCon.Click += delegate { txtOutput.Clear(); };
             conStrip.Controls.Add(btnClearCon);
             gbOut.Controls.Add(conStrip);
-            leftPanel.Controls.Add(gbOut, 0, 2);
-            leftPanelRef = leftPanel;
 
-            sidePanel = new Panel { Dock = DockStyle.Right, Width = SideWidth, Visible = false };
 
-            gbBm = MakeGroup("Bookmarks");
+            gbBm = MakeGroup("Bookmarks  (double-click to connect and mirror)");
             gbBm.Dock = DockStyle.Fill;
-            lvBookmarks = MakeList(new string[] { "Name", "IP", "Model" }, new int[] { 110, 95, 110 });
+            lvBookmarks = MakeList(new string[] { "Name", "IP", "Serial" }, new int[] { 166, 80, 85 });
+            lvBookmarks.ClientSizeChanged += delegate { FitBookmarkColumns(); };
             lvBookmarks.AllowDrop = true;
             lvBookmarks.DragEnter += OnBmDragEnter;
             lvBookmarks.DragOver += OnBmDragEnter;
@@ -286,56 +339,149 @@ namespace ScrcpyGui
             gbBm.DragEnter += OnBmDragEnter;
             gbBm.DragOver += OnBmDragEnter;
             gbBm.DragDrop += OnBmDragDrop;
-            sidePanel.AllowDrop = true;
-            sidePanel.DragEnter += OnBmDragEnter;
-            sidePanel.DragOver += OnBmDragEnter;
-            sidePanel.DragDrop += OnBmDragDrop;
-            var bmButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 66 };
-            btnConnect = MakeBtn("Connect", bmButtons);
-            btnConnectAll = MakeBtn("Connect all", bmButtons);
+            // One bar: the four bookmark buttons flow from the left, the
+            // console toggle sits hard right on the same line.
+            var bmBar = new Panel { Dock = DockStyle.Bottom, Height = 34 };
+            var bmButtons = new FlowLayoutPanel { Dock = DockStyle.Fill };
+            btnConnectAll = MakeBtn("Mirror all", bmButtons);
+            btnBmDex = MakeBtn("DeX", bmButtons);
+            btnSaveGeom = MakeBtn("Save layout", bmButtons);
             btnBmAdd = MakeBtn("Add", bmButtons);
-            btnBmRemove = MakeBtn("Remove", bmButtons);
+            var rowButtons = new Button[] { btnConnectAll, btnBmDex, btnSaveGeom, btnBmAdd };
+            // One width for all five: the widest label as WinForms itself
+            // measures it. The console toggle flips between two labels, so both count.
+            int bw = 0;
+            foreach (var rb in rowButtons) bw = Math.Max(bw, rb.GetPreferredSize(Size.Empty).Width);
+            foreach (string t in new string[] { "Console v", "Console ^" })
+            {
+                tgConsole.Text = t;
+                bw = Math.Max(bw, tgConsole.GetPreferredSize(Size.Empty).Width);
+            }
+            tgConsole.Text = "Console v";
+            bmBtnWidth = bw;
+            foreach (var rb in rowButtons)
+            {
+                rb.AutoSize = false;
+                rb.Size = new Size(bmBtnWidth, 23);
+                rb.Margin = new Padding(2);
+            }
+            tgConsole.Size = new Size(bmBtnWidth, 23);
+            bmButtons.Padding = new Padding(0, 0, bmBtnWidth + 4, 0);
+            bmBar.Controls.Add(bmButtons);
+            bmBar.Controls.Add(tgConsole);
+            tgConsole.BringToFront();
+            // Same size rules as the flow buttons; only the position differs.
+            bmBar.Layout += delegate
+            {
+                tgConsole.Top = 2;
+                tgConsole.Left = bmBar.ClientSize.Width - tgConsole.Width - 2;
+            };
             gbBm.Controls.Add(lvBookmarks);
-            gbBm.Controls.Add(bmButtons);
+            gbBm.Controls.Add(bmBar);
 
-            gbSet = MakeGroup("Settings (scrcpy-settings.ini)");
-            gbSet.Dock = DockStyle.Bottom;
-            gbSet.Height = 190;
-            var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
+            gbSet = MakeGroup("Settings (pref.ini)");
+            gbSet.Dock = DockStyle.Top;
+            gbSet.Height = 262;
+            var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7 };
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+            // Fixed row heights; the last row takes any slack, with its buttons
+            // anchored to the top so they stay level with each other.
+            for (int r = 0; r < 6; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            setPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkConsole = new CheckBox { Text = "Show scrcpy console", Dock = DockStyle.Fill };
-            chkAutostart = new CheckBox { Text = "Dashboard autostart", Dock = DockStyle.Fill };
+            // Both writable: pick a preset or type anything (WxH / integer dpi).
             cmbResolution = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
-            cmbResolution.Items.AddRange(new object[] { "1920x1080/160", "2560x1440/200", "3840x2160/320" });
+            cmbResolution.Items.AddRange(new object[] {
+                "1280x720", "1600x900", "1920x1080", "1920x1200",
+                "2560x1440", "2560x1600", "3440x1440", "3840x2160" });
+            cmbDpi = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
+            cmbDpi.Items.AddRange(new object[] { "120", "160", "200", "240", "280", "320", "400", "480" });
             cmbMode = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
             cmbMode.Items.AddRange(new object[] { "default", "no-timeout", "screen-off" });
             btnSaveSettings = new Button { Text = "Save settings", AutoSize = true };
-            setPanel.Controls.Add(chkConsole, 0, 0);
-            setPanel.Controls.Add(chkAutostart, 1, 0);
-            setPanel.Controls.Add(new Label { Text = "DeX resolution/dpi:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 1);
-            setPanel.Controls.Add(cmbResolution, 1, 1);
-            setPanel.Controls.Add(new Label { Text = "Session mode:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 2);
-            setPanel.Controls.Add(cmbMode, 1, 2);
             chkAudio = new CheckBox { Text = "Route audio to PC", Dock = DockStyle.Fill };
-            setPanel.Controls.Add(btnSaveSettings, 0, 3);
-            setPanel.Controls.Add(chkAudio, 1, 3);
+            setPanel.Controls.Add(chkConsole, 0, 0);
+            setPanel.Controls.Add(chkAudio, 1, 0);
+            setPanel.Controls.Add(new Label { Text = "DeX resolution:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 1);
+            setPanel.Controls.Add(cmbResolution, 1, 1);
+            setPanel.Controls.Add(new Label { Text = "DeX dpi:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 2);
+            setPanel.Controls.Add(cmbDpi, 1, 2);
+            setPanel.Controls.Add(new Label { Text = "Session mode:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 3);
+            setPanel.Controls.Add(cmbMode, 1, 3);
+            // Window sizing (scrcpy 4.0+). The defaults pass no flags at all,
+            // so an older scrcpy that would reject them is unaffected.
+            chkLockAspect = new CheckBox { Text = "Lock aspect ratio", Dock = DockStyle.Fill, Checked = true };
+            setPanel.Controls.Add(chkLockAspect, 0, 4);
+            var fitRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+            fitRow.Controls.Add(new Label { Text = "Window fit:", AutoSize = true, Margin = new Padding(3, 7, 10, 0) });
+            rbFitLetterbox = new RadioButton { Text = "Letterbox", AutoSize = true, Checked = true };
+            rbFitStretched = new RadioButton { Text = "Stretched", AutoSize = true };
+            rbFitUnscaled = new RadioButton { Text = "Unscaled", AutoSize = true };
+            fitRow.Controls.Add(rbFitLetterbox);
+            fitRow.Controls.Add(rbFitStretched);
+            fitRow.Controls.Add(rbFitUnscaled);
+            setPanel.Controls.Add(fitRow, 0, 5);
+            setPanel.SetColumnSpan(fitRow, 2);
+            btnCheckUpdate = new Button { Text = "Check for scrcpy updates", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            btnSaveSettings.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            setPanel.Controls.Add(btnCheckUpdate, 1, 6);
+            setPanel.Controls.Add(btnSaveSettings, 0, 6);
             gbSet.Controls.Add(setPanel);
 
-            sidePanel.Controls.Add(gbBm);
-            sidePanel.Controls.Add(gbSet);
+            // Tabs instead of stacking: bookmarks get the full column height,
+            // settings stay one click away rather than eating 220px permanently.
+            sideTabs = new TabControl { Dock = DockStyle.Fill };
+            var tabBm = new TabPage("Bookmarks");
+            var tabSet = new TabPage("Settings");
+            tabBm.Controls.Add(gbBm);
+            tabSet.Controls.Add(gbSet);
+            sideTabs.TabPages.Add(tabBm);
+            sideTabs.TabPages.Add(tabSet);
+            // Drag-to-bookmark must survive the tab split: accept drops on the
+            // page and on the control itself, and switch to Bookmarks on entry.
+            tabBm.AllowDrop = true;
+            tabBm.DragEnter += OnBmDragEnter;
+            tabBm.DragOver += OnBmDragEnter;
+            tabBm.DragDrop += OnBmDragDrop;
+            sideTabs.AllowDrop = true;
+            sideTabs.DragEnter += delegate (object sn, DragEventArgs ev)
+            {
+                if (sideTabs.SelectedIndex != 0) sideTabs.SelectedIndex = 0;
+                OnBmDragEnter(sn, ev);
+            };
+            sideTabs.DragOver += OnBmDragEnter;
+            sideTabs.DragDrop += OnBmDragDrop;
+            // Main body: the tabs fill it, the console is a collapsible row
+            // underneath. Only the console row ever changes size.
+            var mainPanel = new TableLayoutPanel();
+            mainPanel.Dock = DockStyle.Fill;
+            mainPanel.ColumnCount = 1;
+            mainPanel.RowCount = 2;
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            mainPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+            mainPanel.Controls.Add(sideTabs, 0, 0);
+            mainPanel.Controls.Add(gbOut, 0, 1);
+            leftPanelRef = mainPanel;
 
-            Controls.Add(leftPanel);
+            sidePanel = new Panel { Dock = DockStyle.Right, Width = PanelWidth, Visible = false };
+            sidePanel.Controls.Add(devPanel);
+
+            Controls.Add(mainPanel);
             Controls.Add(sidePanel);
             Controls.Add(toolbar);
             Controls.Add(lblStatus);
+
+            PositionToolbarToggles();
+            Resize += delegate { PositionToolbarToggles(); };
+            ActiveControl = lvBookmarks;   // no focus outline on the toggle
 
             tgSide.CheckedChanged += delegate { UpdateSidePanel(); };
             btnRefresh.Click += delegate { RefreshAll(); };
             btnMirror.Click += delegate { LaunchSelected("Mirror"); };
             btnVd.Click += delegate { LaunchSelected("VD"); };
             btnBookmarkDev.Click += OnBookmarkDevice;
-            btnSaveGeom.Click += delegate { SaveSelectedGeometry(); };
+            btnSaveGeom.Click += delegate { SaveAllGeometry(); };
             btnKillSel.Click += OnKillSelectedSession;
             btnKillDev.Click += OnKillDevice;
             btnKillAll.Click += delegate
@@ -345,11 +491,11 @@ namespace ScrcpyGui
                         MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
                 RunBg("kill all", delegate { KillAll(); return "KILLED all"; }, true);
             };
-            btnConnect.Click += OnConnect;
             btnConnectAll.Click += OnConnectAll;
             btnBmAdd.Click += OnBmAdd;
-            btnBmRemove.Click += OnBmRemove;
+            btnBmDex.Click += delegate { LaunchSelected("VD", true); };
             btnSaveSettings.Click += OnSaveSettings;
+            btnCheckUpdate.Click += delegate { CheckForUpdate(true); };
 
             statusTimer = new System.Windows.Forms.Timer();
             statusTimer.Interval = 5000;
@@ -361,14 +507,37 @@ namespace ScrcpyGui
             if (tgSide.Checked && !sidePanel.Visible)
             {
                 sidePanel.Visible = true;
-                Width = Width + SideWidth;
-                tgSide.Text = "<<";
+                Width = Width + PanelWidth;
+                tgSide.Text = "<< Devices";
             }
             else if (!tgSide.Checked && sidePanel.Visible)
             {
                 sidePanel.Visible = false;
-                Width = Width - SideWidth;
-                tgSide.Text = ">>";
+                Width = Width - PanelWidth;
+                tgSide.Text = "Devices >>";
+            }
+            PositionToolbarToggles();
+        }
+
+        // Fixed position: derived from mainWidth, never from the
+        // live window size. Opening the device panel, expanding the console or
+        // widening the window all leave these two buttons exactly where they
+        // were. Only a window narrower than mainWidth shifts them, to keep
+        // them on screen.
+        void PositionToolbarToggles()
+        {
+            if (tgSide == null) return;
+            int rightEdge = mainWidth - 8;
+            if (ClientSize.Width < mainWidth) rightEdge = ClientSize.Width - 8;
+            tgSide.Left = rightEdge - tgSide.Width;
+            if (btnLast != null)
+            {
+                // Fit the label, never past the Devices toggle. AutoSize is not
+                // an option here: a long device name would slide underneath it.
+                int room = tgSide.Left - btnLast.Left - 8;
+                int want = TextRenderer.MeasureText(btnLast.Text, btnLast.Font).Width + 24;
+                int w = want < room ? want : room;
+                btnLast.Width = w > 80 ? w : 80;
             }
         }
 
@@ -388,6 +557,13 @@ namespace ScrcpyGui
             return lv;
         }
 
+        string SelectedRenderFit()
+        {
+            if (rbFitStretched.Checked) return "stretched";
+            if (rbFitUnscaled.Checked) return "unscaled";
+            return "letterbox";
+        }
+
         Button MakeBtn(string text, Control parent)
         {
             var b = new Button { Text = text, AutoSize = true };
@@ -396,27 +572,41 @@ namespace ScrcpyGui
         }
 
 
+        // Mirrors UpdateSidePanel: the window itself grows/shrinks, the
+        // remaining panels keep their proportions instead of stretching.
         void UpdateConsoleVisibility()
         {
-            bool show = tgConsole.Checked;
-            gbOutRef.Visible = show;
-            leftPanelRef.RowStyles[0].Height = show ? 42 : 58;
-            leftPanelRef.RowStyles[1].Height = show ? 30 : 42;
-            leftPanelRef.RowStyles[2].Height = show ? 28 : 0;
+            bool show = consoleOpen;
+            if (show && !gbOutRef.Visible)
+            {
+                leftPanelRef.SuspendLayout();
+                gbOutRef.Visible = true;
+                tgConsole.Text = "Console ^";
+                leftPanelRef.RowStyles[1].Height = ConsoleHeight;
+                Height = Height + ConsoleHeight;
+                leftPanelRef.ResumeLayout();
+            }
+            else if (!show && gbOutRef.Visible)
+            {
+                leftPanelRef.SuspendLayout();
+                gbOutRef.Visible = false;
+                tgConsole.Text = "Console v";
+                leftPanelRef.RowStyles[1].Height = 0;
+                Height = Height - ConsoleHeight;
+                leftPanelRef.ResumeLayout();
+            }
         }
 
         // ==================================================== Startup
         void OnFormLoad(object sender, EventArgs e)
         {
-            AppendOutput("scrcpy GUI v" + GuiVersion + " - by Jacques Sabah (free & open source)\r\n");
-            bool firstRun = !File.Exists(Path.Combine(baseDir, PrefFile))
-                         && !File.Exists(Path.Combine(baseDir, "scrcpy-settings.ini"));
+            AppendOutput("scrcpy GUI v" + GuiVersion + " - by JS (free & open source)\r\n");
+            AppendOutput("Data folder: " + baseDir + "\r\n");
+            bool firstRun = !File.Exists(Path.Combine(baseDir, PrefFile));
             LoadPref();
             if (firstRun)
-            {
-                tgSide.Checked = true;
-                AppendOutput("First run: review Settings, then Save. Defaults are active until saved.\r\n");
-            }
+                AppendOutput("First run: check the Settings tab. Defaults are active until saved.\r\n");
+            PaintBookmarks(BmLoad());   // instant: no adb, no network
             SetBusy(true, "checking scrcpy/adb");
             var t = new Thread(delegate ()
             {
@@ -424,6 +614,40 @@ namespace ScrcpyGui
                 ProgressForm pf = null;
                 if (need)
                 {
+                    // Never fetch binaries onto someone's PC silently - ask first.
+                    bool consent = false;
+                    var asked = new ManualResetEvent(false);
+                    BeginInvoke(new Action(delegate ()
+                    {
+                        consent = MessageBox.Show(
+                            "scrcpy was not found.\r\n\r\nWould you like to download it now?\r\n\r\n" +
+                            "scrcpy and adb will be fetched from the official releases page\r\n" +
+                            "(github.com/Genymobile/scrcpy) into:\r\n" + baseDir,
+                            "scrcpy GUI", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
+                        asked.Set();
+                    }));
+                    asked.WaitOne();
+                    if (!consent)
+                    {
+                        BeginInvoke(new Action(delegate ()
+                        {
+                            SetBusy(false, "");
+#if PROFILE_BUILD
+                            string step3 = "3. Copy the contents of the extracted folder into\r\n    " + baseDir + "\r\n";
+#else
+                            string step3 = "3. Put scrcpy-gui.exe inside that folder, beside scrcpy.exe and adb.exe\r\n";
+#endif
+                            MessageBox.Show(
+                                "No download was performed.\r\n\r\nTo run scrcpy GUI with your own copy:\r\n\r\n" +
+                                "1. Download scrcpy from github.com/Genymobile/scrcpy/releases\r\n" +
+                                "2. Extract the archive\r\n" +
+                                step3 +
+                                "4. Start scrcpy-gui.exe again\r\n\r\nThe application will now close.",
+                                "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            Close();
+                        }));
+                        return;
+                    }
                     // Modal-looking progress window so the user sees activity.
                     var ready = new ManualResetEvent(false);
                     BeginInvoke(new Action(delegate ()
@@ -458,6 +682,14 @@ namespace ScrcpyGui
                     UpdateAdbStatus();
                     LogPcSubnets();
                     RefreshAll();
+                    if (need)
+                    {
+                        // Just installed the latest release: nothing to check this month.
+                        prefUpdateCheck = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        WritePref();
+                    }
+                    else if (UpdateCheckDue())
+                        CheckForUpdate(false);
                 }));
             });
             t.IsBackground = true;
@@ -476,11 +708,25 @@ namespace ScrcpyGui
 
         bool DownloadDeps(Action<string, int> progress, out string log)
         {
+            return DownloadDeps(progress, out log, null);
+        }
+
+        // knownTag is set by the updater, which has already confirmed the
+        // release: re-fetching could fail and fall back to an older version,
+        // turning an update into a downgrade.
+        bool DownloadDeps(Action<string, int> progress, out string log, string knownTag)
+        {
             var sb = new StringBuilder();
-            sb.AppendLine("scrcpy/adb missing or not working. Downloading latest release...");
-            progress("Checking latest scrcpy version...", -1);
-            string ver = FetchLatestTag();
-            if (ver == null) { ver = FallbackVer; sb.AppendLine("GitHub API unavailable - using fallback " + FallbackVer + "."); }
+            sb.AppendLine(knownTag != null
+                ? "Updating scrcpy to " + knownTag + "..."
+                : "scrcpy/adb missing or not working. Downloading latest release...");
+            string ver = knownTag;
+            if (ver == null)
+            {
+                progress("Checking latest scrcpy version...", -1);
+                ver = FetchLatestTag();
+                if (ver == null) { ver = FallbackVer; sb.AppendLine("GitHub API unavailable - using fallback " + FallbackVer + "."); }
+            }
             string arch = Environment.Is64BitOperatingSystem ? "win64" : "win32";
             string url = "https://github.com/Genymobile/scrcpy/releases/download/" + ver + "/scrcpy-" + arch + "-" + ver + ".zip";
             string zip = Path.Combine(baseDir, "scrcpy-auto.zip");
@@ -545,6 +791,143 @@ namespace ScrcpyGui
             return okNow;
         }
 
+        // ==================================================== scrcpy updates
+        const int UpdateCheckDays = 30;
+
+        bool UpdateCheckDue()
+        {
+            DateTime last;
+            if (!DateTime.TryParseExact(prefUpdateCheck, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                                        DateTimeStyles.None, out last)) return true;
+            return (DateTime.Today - last).TotalDays >= UpdateCheckDays;
+        }
+
+        // "v4.1" or "4.1" -> 4.1; null when unreadable.
+        Version ParseVer(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            s = s.Trim().TrimStart('v', 'V');
+            if (s.IndexOf('.') < 0) s += ".0";
+            Version r;
+            return Version.TryParse(s, out r) ? r : null;
+        }
+
+        // First line of `scrcpy --version` is "scrcpy 4.1 <https://...>".
+        Version LocalScrcpyVersion()
+        {
+            string v = RunTool(scrcpyPath, "--version", 8000);
+            if (v == null) return null;
+            string[] parts = v.Trim().Split('\n')[0].Trim().Split(' ');
+            return parts.Length >= 2 ? ParseVer(parts[1]) : null;
+        }
+
+        // manual: pressed in Settings, always reports an outcome.
+        // automatic: monthly, silent unless there is something to offer.
+        void CheckForUpdate(bool manual)
+        {
+            if (!depsReady)
+            {
+                if (manual) MessageBox.Show("scrcpy is not installed yet.", "scrcpy GUI");
+                return;
+            }
+            if (manual) { btnCheckUpdate.Enabled = false; SetBusy(true, "checking for scrcpy updates"); }
+            var t = new Thread(delegate ()
+            {
+                Version local = LocalScrcpyVersion();
+                string tag = FetchLatestTag();
+                Version remote = ParseVer(tag);
+                BeginInvoke(new Action(delegate ()
+                {
+                    if (manual) { btnCheckUpdate.Enabled = true; SetBusy(false, ""); }
+                    if (remote == null)
+                    {
+                        // Not recorded: an offline launch should not defer the check a month.
+                        AppendOutput("Update check: could not reach GitHub.\r\n");
+                        if (manual)
+                            MessageBox.Show("Could not reach GitHub to check for updates.\r\n\r\nCheck the internet connection and try again.",
+                                "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    prefUpdateCheck = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    WritePref();
+                    string localText = local == null ? "an unknown version" : local.ToString();
+                    if (local != null && local >= remote)
+                    {
+                        AppendOutput("Update check: scrcpy " + local + " is current.\r\n");
+                        if (manual)
+                            MessageBox.Show("scrcpy " + local + " is up to date.",
+                                "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    AppendOutput("Update check: scrcpy " + remote + " available (installed: " + localText + ").\r\n");
+                    OfferUpdate(tag, remote.ToString(), localText);
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void OfferUpdate(string tag, string remoteText, string localText)
+        {
+            if (MessageBox.Show(
+                    "scrcpy " + remoteText + " is available - you have " + localText + ".\r\n\r\nUpdate now?\r\n\r\n" +
+                    "It will be downloaded from the official releases page\r\n" +
+                    "(github.com/Genymobile/scrcpy) into:\r\n" + baseDir,
+                    "scrcpy GUI", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            {
+                AppendOutput("Update declined - offered again at the next monthly check.\r\n");
+                return;
+            }
+            // Windows locks a running scrcpy.exe: overwriting it mid-session
+            // fails part-way and can leave a mixed install. Refuse, never kill.
+            int open = Process.GetProcessesByName("scrcpy").Length;
+            if (open > 0)
+            {
+                MessageBox.Show("Close all mirror windows before updating (" + open + " open).\r\n\r\n" +
+                    "Nothing was changed. Use \"Check for scrcpy updates\" in Settings once they are closed.",
+                    "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            RunUpdate(tag);
+        }
+
+        void RunUpdate(string tag)
+        {
+            var pf = new ProgressForm();
+            pf.Text = "scrcpy GUI - updating scrcpy";
+            pf.Show(this);
+            Enabled = false;
+            SetBusy(true, "updating scrcpy");
+            var t = new Thread(delegate ()
+            {
+                // The adb server holds adb.exe and its DLLs open; stop it so
+                // they can be replaced. The next refresh starts it again.
+                RunTool(adbPath, "kill-server", 8000);
+                string msg;
+                bool ok = DownloadDeps(delegate (string m, int pct)
+                {
+                    BeginInvoke(new Action(delegate () { pf.Report(m, pct); }));
+                }, out msg, tag);
+                bool works = !DepsNeeded();
+                BeginInvoke(new Action(delegate ()
+                {
+                    pf.Close(); pf.Dispose(); Enabled = true; Activate();
+                    if (msg.Length > 0) AppendOutput(msg);
+                    SetBusy(false, "");
+                    depsReady = works;
+                    if (ok && works)
+                        MessageBox.Show("scrcpy updated to " + tag + ".",
+                            "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    else
+                        MessageBox.Show("The update did not complete. Details are in the console.",
+                            "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    RefreshAll();
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
         // Zip extraction via PowerShell - avoids referencing
         // System.IO.Compression.FileSystem.dll at compile time,
         // so any csc invocation builds this file.
@@ -558,14 +941,20 @@ namespace ScrcpyGui
             return outp != null && outp.Contains("EXTRACT-OK");
         }
 
+        // Bounded wait: WebClient's default is 100 seconds, far too long for a
+        // button someone is watching.
         string FetchLatestTag()
         {
             try
             {
-                using (var wc = new WebClient())
+                var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/Genymobile/scrcpy/releases/latest");
+                req.UserAgent = "scrcpy-gui";
+                req.Timeout = 10000;
+                req.ReadWriteTimeout = 10000;
+                using (var resp = req.GetResponse())
+                using (var rd = new StreamReader(resp.GetResponseStream()))
                 {
-                    wc.Headers.Add("User-Agent", "scrcpy-gui");
-                    string json = wc.DownloadString("https://api.github.com/repos/Genymobile/scrcpy/releases/latest");
+                    string json = rd.ReadToEnd();
                     int i = json.IndexOf("\"tag_name\"");
                     if (i < 0) return null;
                     int q1 = json.IndexOf('"', json.IndexOf(':', i) + 1);
@@ -639,11 +1028,21 @@ namespace ScrcpyGui
                 if (line.Length == 0 || line.StartsWith("List of devices")) continue;
                 string[] tok = line.Split(new char[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (tok.Length < 2 || tok[1] != "device") continue;
-                string model = (Adb("-s " + tok[0] + " shell getprop ro.product.model") ?? "unknown").Trim();
-                if (model.Length == 0) model = "unknown";
-                if (tok[0].Contains(":")) wifi.Add(new string[] { tok[0], model });
+                if (tok[0].Contains(":"))
+                {
+                    // Over WiFi the adb serial is only ip:port, so the hardware
+                    // serial is read from the device - in the same shell call
+                    // as the model, so it costs no extra round trip.
+                    string props = Adb("-s " + tok[0] + " shell \"getprop ro.product.model; getprop ro.serialno\"") ?? "";
+                    string[] pl = props.Replace("\r", "").Split('\n');
+                    string wm = pl.Length > 0 ? pl[0].Trim() : "";
+                    string ws = pl.Length > 1 ? pl[1].Trim() : "";
+                    wifi.Add(new string[] { tok[0], wm.Length > 0 ? wm : "unknown", ws });
+                }
                 else
                 {
+                    string model = (Adb("-s " + tok[0] + " shell getprop ro.product.model") ?? "unknown").Trim();
+                    if (model.Length == 0) model = "unknown";
                     string ip = DetectIp(tok[0]) ?? "";
                     usb.Add(new string[] { tok[0], model, ip });
                 }
@@ -801,10 +1200,13 @@ namespace ScrcpyGui
         {
             string title = "[" + label + "] " + role;
             string geomFlags = "";
-            if (role == "Mirror" && mirrorGeom.ContainsKey(label))
-                geomFlags = mirrorGeom[label] + " ";
+            string gk = GeomKey(label);
+            if (role == "Mirror" && mirrorGeom.ContainsKey(gk))
+                geomFlags = mirrorGeom[gk] + " ";
             string audioFlag = audioOnCached ? "" : "--no-audio ";
-            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + (extraArgs ?? "");
+            string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
+                            + (renderFitCached == "letterbox" ? "" : "--render-fit=" + renderFitCached + " ");
+            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + (extraArgs ?? "");
             var psi = new ProcessStartInfo
             {
                 FileName = scrcpyPath, Arguments = args.Trim(), WorkingDirectory = baseDir
@@ -814,36 +1216,70 @@ namespace ScrcpyGui
             Process.Start(psi);
         }
 
-        // Read the live geometry of the selected Mirror session's window and
-        // save it for that device. Window is alive - one GetWindowRect, no hook.
-        void SaveSelectedGeometry()
+        // Saves the position and size of every open mirror window at once.
+        // Nothing to select: whatever is on screen is what gets remembered.
+        void SaveAllGeometry()
         {
-            if (lvSessions.SelectedItems.Count == 0)
+            int saved = 0, skipped = 0;
+            foreach (var sess in Sessions())
             {
-                MessageBox.Show("Select a mirror session first.", "scrcpy GUI");
+                if (sess[1] != "Mirror") continue;   // virtual displays have no saved geometry
+                if (!SaveGeometryFor(sess[0])) { skipped++; continue; }
+                saved++;
+            }
+            if (saved == 0 && skipped == 0)
+            {
+                AppendOutput("No mirror windows open - nothing to save.\r\n");
+                FlashSave("None open", "Nothing to save - no mirror windows are open.");
                 return;
             }
-            string label = lvSessions.SelectedItems[0].SubItems[0].Text;
-            string role = lvSessions.SelectedItems[0].SubItems[1].Text;
-            if (role != "Mirror")
+            WritePref();
+            string msg = saved + " layout" + (saved == 1 ? "" : "s") + " saved"
+                       + (skipped > 0 ? ", " + skipped + " skipped" : "");
+            AppendOutput(msg + ".\r\n");
+            FlashSave(saved > 0 ? "Saved " + saved : "Not saved", msg + ".");
+        }
+
+        // Confirmation the operator can see without opening the console: the
+        // button reports the result for a moment, the status line keeps it.
+        void FlashSave(string buttonText, string status)
+        {
+            lblStatus.Text = status;
+            btnSaveGeom.Text = buttonText;
+            if (saveFlashTimer == null)
             {
-                AppendOutput("Window geometry is saved for Mirror sessions only.\r\n");
-                return;
+                saveFlashTimer = new System.Windows.Forms.Timer();
+                saveFlashTimer.Interval = 1800;
+                saveFlashTimer.Tick += delegate
+                {
+                    saveFlashTimer.Stop();
+                    btnSaveGeom.Text = "Save layout";
+                };
             }
+            saveFlashTimer.Stop();
+            saveFlashTimer.Start();
+        }
+
+        bool SaveGeometryFor(string label)
+        {
             string title = "[" + label + "] Mirror";
             IntPtr hwnd = FindWindow(null, title);
             RECT r;
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out r))
             {
                 AppendOutput("Could not read the window for [" + label + "].\r\n");
-                return;
+                return false;
             }
             int w = r.Right - r.Left, h = r.Bottom - r.Top;
-            if (w < 100 || h < 100) { AppendOutput("Window looks minimized - restore it first.\r\n"); return; }
-            mirrorGeom[label] = "--window-x=" + r.Left + " --window-y=" + r.Top +
+            if (w < 100 || h < 100)
+            {
+                AppendOutput("[" + label + "] looks minimized - restore it before saving.\r\n");
+                return false;
+            }
+            mirrorGeom[GeomKey(label)] = "--window-x=" + r.Left + " --window-y=" + r.Top +
                                 " --window-width=" + w + " --window-height=" + h;
-            WritePref();
-            AppendOutput("Saved window position/size for [" + label + "]: " + w + "x" + h + " at " + r.Left + "," + r.Top + ".\r\n");
+            AppendOutput("Saved [" + label + "]: " + w + "x" + h + " at " + r.Left + "," + r.Top + ".\r\n");
+            return true;
         }
 
         Process[] ScrcpyProcs() { return Process.GetProcessesByName("scrcpy"); }
@@ -929,9 +1365,11 @@ namespace ScrcpyGui
             foreach (var p in ScrcpyProcs()) { try { p.Kill(); } catch { } }
         }
 
-        // ==================================================== Bookmarks (bookmarks.txt, name|ip)
-        // bookmarks.txt lines: name|ip[|model]  (model optional - the bat
-        // reads only the first two fields, both formats coexist)
+        // ==================================================== Bookmarks (bookmarks.txt)
+        // Lines: name|ip[|model[|serial]]. Trailing fields are optional, so
+        // 2- and 3-field files from older builds and from the bat still load.
+        // The serial is the only identifier that never changes, so it is what
+        // window geometry is keyed on (see GeomKey).
         List<string[]> BmLoad()
         {
             var list = new List<string[]>();
@@ -941,7 +1379,9 @@ namespace ScrcpyGui
             {
                 string[] p = raw.Trim().Split('|');
                 if (p.Length >= 2 && p[0].Length > 0 && p[1].Length > 0)
-                    list.Add(new string[] { p[0], p[1], p.Length >= 3 ? p[2] : "" });
+                    list.Add(new string[] { p[0], p[1],
+                                            p.Length >= 3 ? p[2] : "",
+                                            p.Length >= 4 ? p[3] : "" });
             }
             return list;
         }
@@ -950,29 +1390,60 @@ namespace ScrcpyGui
         {
             var sb = new StringBuilder();
             foreach (var e in list)
-                sb.AppendLine(e[0] + "|" + e[1] + (e[2].Length > 0 ? "|" + e[2] : ""));
+            {
+                string line = e[0] + "|" + e[1];
+                string model = e.Length > 2 ? e[2] : "";
+                string serial = e.Length > 3 ? e[3] : "";
+                if (serial.Length > 0) line += "|" + model + "|" + serial;
+                else if (model.Length > 0) line += "|" + model;
+                sb.AppendLine(line);
+            }
             File.WriteAllText(Path.Combine(baseDir, BmFile), sb.ToString());
         }
 
         // Letters, digits, dash and spaces. '|' is the file delimiter and
         // stays forbidden; leading/trailing spaces are trimmed by callers.
+        // "|" separates the fields in bookmarks.txt, so it is the one
+        // character a name cannot contain. Everything else is allowed:
+        // apostrophes, dots, brackets, underscores, accents.
         bool BmNameValid(string name)
         {
             if (string.IsNullOrEmpty(name) || name.Trim().Length == 0) return false;
+            if (name.IndexOf('|') >= 0) return false;
             foreach (char c in name)
-                if (!char.IsLetterOrDigit(c) && c != '-' && c != ' ') return false;
+                if (char.IsControl(c)) return false;
             return true;
         }
 
-        string BmAdd(string name, string ip) { return BmAdd(name, ip, ""); }
-
-        string BmAdd(string name, string ip, string model)
+        // Plain IPv4 check - a typo here would otherwise create a bookmark
+        // that can never connect, with nothing to show why.
+        bool IpValid(string ip)
         {
-            if (!BmNameValid(name)) return "FAILED-NAME " + name + " (letters, digits, dash, spaces)";
+            if (string.IsNullOrEmpty(ip)) return false;
+            string[] p = ip.Trim().Split('.');
+            if (p.Length != 4) return false;
+            foreach (string part in p)
+            {
+                int v;
+                if (!int.TryParse(part, out v) || v < 0 || v > 255) return false;
+                if (part.Length == 0 || part.Length > 3) return false;
+            }
+            return true;
+        }
+
+        string BmAdd(string name, string ip) { return BmAdd(name, ip, "", ""); }
+
+        string BmAdd(string name, string ip, string model) { return BmAdd(name, ip, model, ""); }
+
+        string BmAdd(string name, string ip, string model, string serial)
+        {
+            if (!BmNameValid(name)) return "FAILED-NAME " + name;
             var list = BmLoad();
             foreach (var e in list)
                 if (string.Equals(e[0], name, StringComparison.OrdinalIgnoreCase)) return "FAILED-EXISTS " + name;
-            list.Add(new string[] { name, ip.Split(':')[0], model == "unknown" ? "" : (model ?? "") });
+            list.Add(new string[] { name, ip.Split(':')[0],
+                                    model == "unknown" ? "" : (model ?? ""),
+                                    serial ?? "" });
             BmSave(list);
             return "ADDED " + name + " " + ip.Split(':')[0];
         }
@@ -982,6 +1453,50 @@ namespace ScrcpyGui
             foreach (var e in BmLoad())
                 if (e[1] == ip) return e[0];
             return ip;
+        }
+
+        // Preferred label for a device: the bookmark name when bookmarked -
+        // matched on serial first so the name survives an IP change - and the
+        // serial or IP otherwise.
+        string LabelForDevice(string serial, string ip)
+        {
+            if (string.IsNullOrEmpty(serial)) return serial;
+            string bySerial = BmLabelForSerial(serial);
+            if (bySerial != null) return bySerial;
+            if (!string.IsNullOrEmpty(ip))
+            {
+                string byIp = BmLabelForIp(ip);
+                if (byIp != ip) return byIp;
+            }
+            return serial.Contains(":") ? BmLabelForIp(serial.Split(':')[0]) : serial;
+        }
+
+        // A bookmarked device keeps its name even after its IP changes, as
+        // long as the bookmark carries the serial.
+        string BmLabelForSerial(string serial)
+        {
+            if (string.IsNullOrEmpty(serial)) return null;
+            foreach (var e in BmLoad())
+                if (e.Length > 3 && e[3].Length > 0 && e[3] == serial) return e[0];
+            return null;
+        }
+
+        // Every device answers to several names over its life: a serial on the
+        // cable, an IP over WiFi, a bookmark name once saved - and the IP moves
+        // between networks. Window geometry is stored against the serial when
+        // one is known, so a saved position survives all of that.
+        string GeomKey(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return label;
+            string bare = label.Split(':')[0];
+            foreach (var b in BmLoad())
+            {
+                bool hit = string.Equals(b[0], label, StringComparison.OrdinalIgnoreCase)
+                        || b[1] == bare
+                        || (b.Length > 3 && b[3].Length > 0 && b[3] == label);
+                if (hit) return (b.Length > 3 && b[3].Length > 0) ? b[3] : b[0];
+            }
+            return label;
         }
 
         // ==================================================== Background op wrapper
@@ -1068,17 +1583,32 @@ namespace ScrcpyGui
                 List<string[]> bms, sess;
                 try { ListDevices(usb, wifi); } catch { }
                 bms = BmLoad();
-                // Fill-only write-through: a live device on a bookmarked IP
-                // supplies the model ONLY when the stored field is empty.
-                // A non-empty model (auto or operator-edited) is never touched.
+                // Name and IP belong to the user; model and serial belong to
+                // the device. Whenever a device is connected at a bookmarked IP,
+                // adb's values replace what is stored - so the serial column
+                // always shows which physical phone actually answers there.
                 bool bmDirty = false;
+                var geomMoves = new List<string[]>();   // { oldKey, newKey }
                 foreach (var b in bms)
                 {
-                    if (b[2].Length > 0) continue;
-                    string liveModel = null;
-                    foreach (var u in usb) if (u[2] == b[1]) liveModel = u[1];
-                    foreach (var w in wifi) if (w[0].Split(':')[0] == b[1]) liveModel = w[1];
-                    if (liveModel != null && liveModel != "unknown") { b[2] = liveModel; bmDirty = true; }
+                    string liveModel = null, liveSerial = null;
+                    foreach (var u in usb)
+                        if (u[2].Length > 0 && u[2] == b[1]) { liveModel = u[1]; liveSerial = u[0]; }
+                    foreach (var w in wifi)
+                        if (w[0].Split(':')[0] == b[1])
+                        {
+                            liveModel = w[1];
+                            if (w.Length > 2 && w[2].Length > 0) liveSerial = w[2];
+                        }
+                    if (liveModel != null && liveModel != "unknown" && b[2] != liveModel) { b[2] = liveModel; bmDirty = true; }
+                    if (liveSerial != null && b[3] != liveSerial)
+                    {
+                        // A layout saved before the serial was known is keyed
+                        // by the bookmark name; carry it over to the serial.
+                        if (b[3].Length == 0) geomMoves.Add(new string[] { b[0], liveSerial });
+                        b[3] = liveSerial;
+                        bmDirty = true;
+                    }
                 }
                 if (bmDirty) BmSave(bms);
                 sess = Sessions();
@@ -1088,12 +1618,23 @@ namespace ScrcpyGui
                 foreach (var w in wifi) wifiOk.Add(SameSubnet(w[0].Split(':')[0]) || Reachable(w[0].Split(':')[0]));
                 BeginInvoke(new Action(delegate ()
                 {
+                    // Layout moves run here, on the UI thread, where the
+                    // layout table is otherwise edited.
+                    bool geomDirty = false;
+                    foreach (var mv in geomMoves)
+                        if (mirrorGeom.ContainsKey(mv[0]) && !mirrorGeom.ContainsKey(mv[1]))
+                        {
+                            mirrorGeom[mv[1]] = mirrorGeom[mv[0]];
+                            mirrorGeom.Remove(mv[0]);
+                            geomDirty = true;
+                        }
+                    if (geomDirty) WritePref();
                     lvDevices.Items.Clear();
                     for (int i = 0; i < usb.Count; i++)
                     {
                         string cmt = usb[i][2].Length == 0
-                            ? "no IP - device WiFi off or no network"
-                            : (usbOk[i] ? "wireless possible" : "wireless not possible - switch to the same network as the PC");
+                            ? "no IP - phone WiFi off"
+                            : (usbOk[i] ? "wireless ready" : "PC cannot reach this IP");
                         var it = new ListViewItem(new string[] { "USB", usb[i][0], usb[i][1], usb[i][2], cmt });
                         it.UseItemStyleForSubItems = false;
                         Color c = usb[i][2].Length == 0 ? Color.Gray : (usbOk[i] ? Color.Green : Color.Firebrick);
@@ -1103,7 +1644,7 @@ namespace ScrcpyGui
                     }
                     for (int i = 0; i < wifi.Count; i++)
                     {
-                        string cmt = wifiOk[i] ? "wireless possible" : "wireless not possible - switch to the same network as the PC";
+                        string cmt = wifiOk[i] ? "wireless ready" : "PC cannot reach this IP";
                         var it = new ListViewItem(new string[] { "WIFI", wifi[i][0], wifi[i][1], wifi[i][0].Split(':')[0], cmt });
                         it.UseItemStyleForSubItems = false;
                         Color c = wifiOk[i] ? Color.Green : Color.Firebrick;
@@ -1111,8 +1652,7 @@ namespace ScrcpyGui
                         it.SubItems[4].ForeColor = c;
                         lvDevices.Items.Add(it);
                     }
-                    lvBookmarks.Items.Clear();
-                    foreach (var b in bms) lvBookmarks.Items.Add(new ListViewItem(new string[] { b[0], b[1], b[2] }));
+                    PaintBookmarks(bms);
                     lvSessions.Items.Clear();
                     foreach (var s in sess) lvSessions.Items.Add(new ListViewItem(new string[] { s[0], s[1] }));
                     UpdateAdbStatus();
@@ -1121,6 +1661,49 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // Bookmarks come from a local file and depend on nothing else, so they
+        // are painted the moment they are read rather than waiting behind adb
+        // enumeration and network probes.
+        void PaintBookmarks(List<string[]> bms)
+        {
+            string keep = lvBookmarks.SelectedItems.Count > 0
+                        ? lvBookmarks.SelectedItems[0].SubItems[0].Text : null;
+            lvBookmarks.BeginUpdate();
+            lvBookmarks.Items.Clear();
+            foreach (var b in bms)
+            {
+                var it = new ListViewItem(new string[] { b[0], b[1], b.Length > 3 ? b[3] : "" });
+                lvBookmarks.Items.Add(it);
+                if (keep != null && b[0] == keep) it.Selected = true;
+            }
+            lvBookmarks.EndUpdate();
+            FitBookmarkColumns();
+        }
+
+        // IP is sized for the longest possible address, Serial for the longest
+        // one present, and Name takes what is left - so Serial always ends
+        // flush with the right edge and no IP is ever cut short.
+        void FitBookmarkColumns()
+        {
+            if (lvBookmarks == null || lvBookmarks.Columns.Count < 3) return;
+            int client = lvBookmarks.ClientSize.Width;
+            if (client < 120) return;
+            Font f = lvBookmarks.Font;
+            const int pad = 14;   // cell inset on both sides, with headroom before the ellipsis
+            int ipW = TextRenderer.MeasureText("255.255.255.255", f).Width + pad;
+            int serW = TextRenderer.MeasureText("Serial", f).Width + pad;
+            foreach (ListViewItem it in lvBookmarks.Items)
+            {
+                int w = TextRenderer.MeasureText(it.SubItems[2].Text, f).Width + pad;
+                if (w > serW) serW = w;
+            }
+            int nameW = client - ipW - serW - 1;   // -1: never trigger a horizontal scrollbar
+            if (nameW < 60) nameW = 60;
+            lvBookmarks.Columns[0].Width = nameW;
+            lvBookmarks.Columns[1].Width = ipW;
+            lvBookmarks.Columns[2].Width = serW;
         }
 
         // ==================================================== Actions
@@ -1134,26 +1717,28 @@ namespace ScrcpyGui
 
         string DexArgs()
         {
-            string resDpi = cmbResolution.Text.Trim();
-            return "--new-display=" + resDpi;
+            return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim();
         }
 
-        void LaunchSelected(string kind)
+        void LaunchSelected(string kind) { LaunchSelected(kind, false); }
+
+        // fromBookmarks: the button lives in the bookmark view, so it reads
+        // the bookmark selection rather than a device row that may be sitting
+        // selected, out of sight, in the collapsed panel.
+        void LaunchSelected(string kind, bool fromBookmarks)
         {
             string serial = null, label = null, acquireIp = null, usbIp = "";
-            if (lvDevices.SelectedItems.Count > 0)
+            if (fromBookmarks && lvBookmarks.SelectedItems.Count > 0)
+            {
+                acquireIp = lvBookmarks.SelectedItems[0].SubItems[1].Text;
+                label = lvBookmarks.SelectedItems[0].SubItems[0].Text;
+                serial = acquireIp + ":" + Port;
+            }
+            else if (!fromBookmarks && lvDevices.SelectedItems.Count > 0)
             {
                 serial = lvDevices.SelectedItems[0].SubItems[1].Text;
-                label = serial.Contains(":") ? BmLabelForIp(serial.Split(':')[0]) : serial;
-                if (!serial.Contains(":"))
-                {
-                    usbIp = lvDevices.SelectedItems[0].SubItems[3].Text;
-                    if (usbIp.Length > 0)
-                    {
-                        string bl = BmLabelForIp(usbIp);
-                        if (bl != usbIp) label = bl;   // bookmarked device: one identity everywhere
-                    }
-                }
+                if (!serial.Contains(":")) usbIp = lvDevices.SelectedItems[0].SubItems[3].Text;
+                label = LabelForDevice(serial, usbIp);   // one identity everywhere
             }
             else
             {
@@ -1163,7 +1748,7 @@ namespace ScrcpyGui
                 if (pick[0] == "D")
                 {
                     serial = pick[1];
-                    label = serial.Contains(":") ? BmLabelForIp(serial.Split(':')[0]) : serial;
+                    label = LabelForDevice(serial, "");
                 }
                 else
                 {
@@ -1174,7 +1759,7 @@ namespace ScrcpyGui
             }
             string mode = ModeArgs();
             string dex = DexArgs();
-            string resText = cmbResolution.Text;
+            string resText = cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim();
             RunBg((kind == "Mirror" ? "mirror " : "vd ") + label, delegate
             {
                 var log = new StringBuilder();
@@ -1295,49 +1880,80 @@ namespace ScrcpyGui
             RunBg("kill device " + label, delegate { KillLabel(label); return "KILLED all windows for [" + label + "]"; }, true);
         }
 
-        void OnConnect(object sender, EventArgs e)
-        {
-            if (lvBookmarks.SelectedItems.Count == 0)
-            {
-                MessageBox.Show("Select a bookmark.", "scrcpy GUI");
-                return;
-            }
-            string name = lvBookmarks.SelectedItems[0].SubItems[0].Text;
-            string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
-            RunBg("connect " + name, delegate
-            {
-                var log = new StringBuilder();
-                int code = AcquireSmart(ip, log);
-                log.AppendLine(ExplainAcquire(code, name));
-                return log.ToString();
-            }, true);
-        }
-
+        // Mirrors every bookmark, not just connects them: a connect with no
+        // window on screen looks like nothing happened. Devices already
+        // mirrored are left alone rather than opening a second window.
         void OnConnectAll(object sender, EventArgs e)
         {
             var bms = BmLoad();
             if (bms.Count == 0) { AppendOutput("No bookmarks.\r\n"); return; }
-            RunBg("connect-all", delegate
+            string mode = ModeArgs();
+            RunBg("mirror-all", delegate
             {
                 var sb = new StringBuilder();
+                int opened = 0, already = 0, failed = 0;
+
+                var live = new List<string>();
+                foreach (var sess in Sessions())
+                    if (sess[1] == "Mirror") live.Add(sess[0]);
+
                 foreach (var b in bms)
                 {
+                    if (live.Contains(b[0]))
+                    {
+                        sb.AppendLine("[" + b[0] + "] already mirrored.");
+                        already++;
+                        continue;
+                    }
                     var log = new StringBuilder();
-                    int code = AcquireSmart(b[1], log);
+                    string serial = ResolveLaunchSerial(b[0], b[1], log);
                     if (log.Length > 0) sb.Append(log.ToString());
-                    sb.AppendLine(ExplainAcquire(code, b[0]).Split('\n')[0]);
+                    if (serial == null) { failed++; continue; }
+                    LaunchScrcpy(serial, b[0], "Mirror", mode);
+                    RecordLast(b[0], b[1]);
+                    sb.AppendLine("Launched mirror for [" + b[0] + "]"
+                                  + (serial.Contains(":") ? "" : " over USB") + ".");
+                    opened++;
+                    Thread.Sleep(400);   // stagger: adb dislikes simultaneous launches
                 }
+                sb.AppendLine(opened + " opened, " + already + " already running, " + failed + " failed.");
                 return sb.ToString();
             }, true);
         }
 
+        // Adding a bookmark touches nothing but the local file: no adb, no
+        // device, no network. Every outcome is reported in the window, since
+        // the console may well be collapsed.
         void OnBmAdd(object sender, EventArgs e)
         {
-            string name = Prompt("Bookmark name (letters, digits, spaces):");
-            if (string.IsNullOrEmpty(name)) return;
-            string ip = Prompt("Device IP:");
-            if (string.IsNullOrEmpty(ip)) return;
-            AppendOutput(BmAdd(name, ip) + "\r\n");
+            string name = Prompt("Bookmark name:");
+            if (name == null) return;
+            name = name.Trim();
+            if (!BmNameValid(name))
+            {
+                MessageBox.Show("That name cannot be used.\r\n\r\nAny name is accepted except one containing the \"|\" character.",
+                    "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            string ip = Prompt("Device IP (e.g. 192.168.1.50):");
+            if (ip == null) return;
+            ip = ip.Trim();
+            if (!IpValid(ip))
+            {
+                MessageBox.Show("\"" + ip + "\" is not a valid IPv4 address.\r\n\r\nExpected four numbers separated by dots, e.g. 192.168.1.50.",
+                    "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            string result = BmAdd(name, ip);
+            AppendOutput(result + "\r\n");
+            if (result.StartsWith("FAILED-EXISTS"))
+            {
+                MessageBox.Show("A bookmark named \"" + name + "\" already exists.",
+                    "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            PaintBookmarks(BmLoad());   // immediate, independent of adb
+            lblStatus.Text = "Added " + name + " (" + ip + ").";
             RefreshAll();
         }
 
@@ -1345,12 +1961,13 @@ namespace ScrcpyGui
         void BuildBmContextMenu()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Connect", null, delegate (object s, EventArgs a) { OnConnect(s, a); });
-            menu.Items.Add("Connect + mirror", null, delegate (object s, EventArgs a) { OnBmConnectMirror(); });
+            // Same two actions as the bookmark buttons. Connecting is a step
+            // inside each, not something to do on its own.
+            menu.Items.Add("Mirror", null, delegate (object s, EventArgs a) { OnBmConnectMirror(); });
+            menu.Items.Add("DeX", null, delegate (object s, EventArgs a) { LaunchSelected("VD", true); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Edit name", null, delegate (object s, EventArgs a) { BmBeginEdit(0); });
             menu.Items.Add("Edit IP", null, delegate (object s, EventArgs a) { BmBeginEdit(1); });
-            menu.Items.Add("Edit model", null, delegate (object s, EventArgs a) { BmBeginEdit(2); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Delete", null, delegate (object s, EventArgs a) { OnBmRemove(s, a); });
             menu.Opening += delegate (object s, System.ComponentModel.CancelEventArgs a)
@@ -1447,6 +2064,7 @@ namespace ScrcpyGui
                 BeginInvoke(new Action(delegate ()
                 {
                     btnLast.Text = "Reconnect " + label;
+                    PositionToolbarToggles();
                     btnLast.Visible = true;
                 }));
             }
@@ -1483,8 +2101,11 @@ namespace ScrcpyGui
         }
 
         // Open the in-place editor on the given column of the selected row.
+        // Only the user's fields - name and IP - are editable. The serial
+        // comes from the device.
         void BmBeginEdit(int col)
         {
+            if (col > 1) return;
             if (lvBookmarks.SelectedItems.Count == 0) return;
             var item = lvBookmarks.SelectedItems[0];
             bmEditItem = item;
@@ -1524,10 +2145,19 @@ namespace ScrcpyGui
             if (entry == null) { AppendOutput("FAILED-NOTFOUND " + keyName + "\r\n"); return; }
             if (col == 0)
             {
-                if (!BmNameValid(newVal)) { AppendOutput("FAILED-NAME " + newVal + " (letters, digits, dash, spaces)\r\n"); return; }
+                if (!BmNameValid(newVal))
+                {
+                    MessageBox.Show("That name cannot be used.\r\n\r\nAny name is accepted except one containing the \"|\" character.",
+                        "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
                 foreach (var b in list)
                     if (b != entry && string.Equals(b[0], newVal, StringComparison.OrdinalIgnoreCase))
-                    { AppendOutput("FAILED-EXISTS " + newVal + "\r\n"); return; }
+                    {
+                        MessageBox.Show("A bookmark named \"" + newVal + "\" already exists.",
+                            "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
                 entry[0] = newVal;
             }
             else if (col == 1)
@@ -1535,15 +2165,16 @@ namespace ScrcpyGui
                 string ip = newVal.Split(':')[0];
                 System.Net.IPAddress parsed;
                 if (!System.Net.IPAddress.TryParse(ip, out parsed) || !ip.Contains("."))
-                { AppendOutput("FAILED-IP " + newVal + " (IPv4 expected)\r\n"); return; }
+                {
+                    MessageBox.Show("\"" + newVal + "\" is not a valid IPv4 address.",
+                        "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
                 entry[1] = ip;
             }
-            else
-            {
-                entry[2] = newVal.Replace("|", "-");
-            }
+            else return;
             BmSave(list);
-            AppendOutput("EDITED " + keyName + ": " + (col == 0 ? "name" : col == 1 ? "ip" : "model") + " -> " + (col == 0 ? entry[0] : col == 1 ? entry[1] : entry[2]) + "\r\n");
+            AppendOutput("EDITED " + keyName + ": " + (col == 0 ? "name" : "ip") + " -> " + (col == 0 ? entry[0] : entry[1]) + "\r\n");
             RefreshAll();
         }
 
@@ -1619,7 +2250,10 @@ namespace ScrcpyGui
                 }
             string basis = type == "WIFI" ? ip : serial;
             string name = AutoName(basis, list);
-            AppendOutput(BmAdd(name, ip, model) + "  (rename via Edit)\r\n");
+            // Only a USB row carries a real hardware serial; a WiFi row's
+            // "serial" is just ip:5555 and is not stable enough to store.
+            string hw = type == "USB" ? serial : "";
+            AppendOutput(BmAdd(name, ip, model, hw) + "  (rename via Edit)\r\n");
             RefreshAll();
         }
 
@@ -1645,12 +2279,9 @@ namespace ScrcpyGui
 
         // ==================================================== Settings (ini)
         // pref.ini: [settings] [last] [geometry] - single preferences file.
-        // First run migrates scrcpy-settings.ini / mirror-geometry.txt /
-        // last-target.txt into it, then deletes them (clean cutover).
         void LoadPref()
         {
             string path = Path.Combine(baseDir, PrefFile);
-            if (!File.Exists(path)) MigrateOldPrefs();
             if (File.Exists(path))
             {
                 string sec = "";
@@ -1674,8 +2305,10 @@ namespace ScrcpyGui
                         else if (kl == "dex_resolution") prefRes = v;
                         else if (kl == "dex_dpi") prefDpi = v;
                         else if (kl == "session_mode") prefMode = v;
-                        else if (kl == "webui_autostart") prefAutostart = v;
                         else if (kl == "audio") prefAudio = v;
+                        else if (kl == "aspect_lock") prefAspectLock = v;
+                        else if (kl == "render_fit") prefRenderFit = v;
+                        else if (kl == "update_check") prefUpdateCheck = v;
                     }
                     else if (sec == "last")
                     {
@@ -1689,8 +2322,8 @@ namespace ScrcpyGui
                 }
             }
             chkConsole.Checked = prefUseConsole == "1";
-            chkAutostart.Checked = prefAutostart == "1";
-            cmbResolution.Text = prefRes + "/" + prefDpi;
+            cmbResolution.Text = prefRes;
+            cmbDpi.Text = prefDpi;
             cmbMode.SelectedItem = prefMode;
             if (cmbMode.SelectedIndex < 0) cmbMode.SelectedIndex = 0;
             useConsoleCached = chkConsole.Checked;
@@ -1698,62 +2331,21 @@ namespace ScrcpyGui
             chkAudio.Checked = prefAudio != "0";
             audioOnCached = chkAudio.Checked;
             chkAudio.CheckedChanged += delegate { audioOnCached = chkAudio.Checked; };
+            chkLockAspect.Checked = prefAspectLock != "0";
+            aspectLockCached = chkLockAspect.Checked;
+            chkLockAspect.CheckedChanged += delegate { aspectLockCached = chkLockAspect.Checked; };
+            if (prefRenderFit == "stretched") rbFitStretched.Checked = true;
+            else if (prefRenderFit == "unscaled") rbFitUnscaled.Checked = true;
+            else rbFitLetterbox.Checked = true;
+            renderFitCached = SelectedRenderFit();
+            foreach (var rb in new RadioButton[] { rbFitLetterbox, rbFitStretched, rbFitUnscaled })
+                rb.CheckedChanged += delegate { renderFitCached = SelectedRenderFit(); };
             if (lastLabel != null)
             {
                 btnLast.Text = "Reconnect " + lastLabel;
+                PositionToolbarToggles();
                 btnLast.Visible = true;
             }
-        }
-
-        void MigrateOldPrefs()
-        {
-            bool any = false;
-            string p1 = Path.Combine(baseDir, "scrcpy-settings.ini");
-            if (File.Exists(p1))
-            {
-                foreach (string raw in File.ReadAllLines(p1))
-                {
-                    string line = raw.Trim();
-                    if (line.StartsWith("[") || line.Length == 0) continue;
-                    int eq = line.IndexOf('=');
-                    if (eq < 1) continue;
-                    string k = line.Substring(0, eq).Trim().ToLowerInvariant();
-                    string v = line.Substring(eq + 1).Trim();
-                    if (k == "use_console") prefUseConsole = v;
-                    else if (k == "dex_resolution") prefRes = v;
-                    else if (k == "dex_dpi") prefDpi = v;
-                    else if (k == "session_mode") prefMode = v;
-                    else if (k == "webui_autostart") prefAutostart = v;
-                }
-                any = true;
-            }
-            string p2 = Path.Combine(baseDir, "mirror-geometry.txt");
-            if (File.Exists(p2))
-            {
-                foreach (string raw in File.ReadAllLines(p2))
-                {
-                    int bar = raw.IndexOf('|');
-                    if (bar > 0) mirrorGeom[raw.Substring(0, bar)] = raw.Substring(bar + 1).Trim();
-                }
-                any = true;
-            }
-            string p3 = Path.Combine(baseDir, "last-target.txt");
-            if (File.Exists(p3))
-            {
-                string line = File.ReadAllText(p3).Trim();
-                int bar = line.IndexOf('|');
-                if (bar > 0)
-                {
-                    lastLabel = line.Substring(0, bar);
-                    lastIp = line.Substring(bar + 1).Trim();
-                }
-                any = true;
-            }
-            if (!any) return;
-            WritePref();
-            try { File.Delete(p1); } catch { }
-            try { File.Delete(p2); } catch { }
-            try { File.Delete(p3); } catch { }
         }
 
         // Writes the whole pref.ini from cached values. Safe from any thread.
@@ -1767,8 +2359,10 @@ namespace ScrcpyGui
                 sb.AppendLine("dex_resolution=" + prefRes);
                 sb.AppendLine("dex_dpi=" + prefDpi);
                 sb.AppendLine("session_mode=" + prefMode);
-                sb.AppendLine("webui_autostart=" + prefAutostart);
                 sb.AppendLine("audio=" + prefAudio);
+                sb.AppendLine("aspect_lock=" + prefAspectLock);
+                sb.AppendLine("render_fit=" + prefRenderFit);
+                sb.AppendLine("update_check=" + prefUpdateCheck);
                 sb.AppendLine("[last]");
                 sb.AppendLine("label=" + (lastLabel ?? ""));
                 sb.AppendLine("ip=" + (lastIp ?? ""));
@@ -1780,19 +2374,27 @@ namespace ScrcpyGui
 
         void OnSaveSettings(object sender, EventArgs e)
         {
-            string resDpi = cmbResolution.Text.Trim();
-            string[] rd = resDpi.Split('/');
-            if (rd.Length != 2 || rd[0].IndexOf('x') < 1)
+            string res = cmbResolution.Text.Trim();
+            string dpi = cmbDpi.Text.Trim();
+            string[] wh = res.Split('x');
+            int w, h, d;
+            if (wh.Length != 2 || !int.TryParse(wh[0].Trim(), out w) || !int.TryParse(wh[1].Trim(), out h) || w < 1 || h < 1)
             {
-                MessageBox.Show("Resolution must be WxH/dpi, e.g. 1920x1080/160.", "scrcpy GUI");
+                MessageBox.Show("Resolution must be WxH, e.g. 1920x1080.", "scrcpy GUI");
+                return;
+            }
+            if (!int.TryParse(dpi, out d) || d < 1)
+            {
+                MessageBox.Show("DPI must be a whole number, e.g. 160.", "scrcpy GUI");
                 return;
             }
             prefUseConsole = chkConsole.Checked ? "1" : "0";
-            prefRes = rd[0].Trim();
-            prefDpi = rd[1].Trim();
+            prefRes = w + "x" + h;
+            prefDpi = d.ToString();
             prefMode = (string)cmbMode.SelectedItem;
-            prefAutostart = chkAutostart.Checked ? "1" : "0";
             prefAudio = chkAudio.Checked ? "1" : "0";
+            prefAspectLock = chkLockAspect.Checked ? "1" : "0";
+            prefRenderFit = SelectedRenderFit();
             WritePref();
             AppendOutput("Settings saved to pref.ini.\r\n");
         }
