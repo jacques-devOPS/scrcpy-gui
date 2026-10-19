@@ -2,7 +2,20 @@
 
 All notable changes to scrcpy GUI, newest first. Each version lists what was added, changed, fixed or removed relative to the one before it.
 
+The repository history starts at 1.0.20 and then jumps to 1.1.28: versions 1.0.21 to 1.1.27 were released but not committed individually. Entries before 1.0.20 predate the repository. This file is the record for all of them.
+
+The code is LLM-generated; see the README.
+
 ---
+
+## 1.1.29
+
+### Changed
+- README states that the code is LLM-generated, in a dedicated section.
+- README lists the scrcpy update check under Features and Settings; it was only described in the Build section.
+
+### Fixed
+- README troubleshooting referred to "Save window pos" in Sessions; the button has been **Save layout**, in the main window, since 1.1.2.
 
 ## 1.1.28
 
