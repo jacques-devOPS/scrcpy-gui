@@ -81,23 +81,34 @@ namespace ScrcpyGui
 
         public int FileIndex(string name, out string typeName)
         {
-            string ext = Path.GetExtension(name);
-            if (ext.Length == 0) { typeName = "File"; return 1; }
-            int idx;
-            if (extMap.TryGetValue(ext, out idx))
+            // Device filenames are not Windows filenames. Characters like > or
+            // control bytes make Path.GetExtension throw on .NET Framework.
+            // An odd name gets the generic icon; it must never crash the listing.
+            try
             {
-                typeName = typeMap[ext];
+                string ext = Path.GetExtension(name);
+                if (ext.Length == 0) { typeName = "File"; return 1; }
+                int idx;
+                if (extMap.TryGetValue(ext, out idx))
+                {
+                    typeName = typeMap[ext];
+                    return idx;
+                }
+                string tn;
+                var ic = ShellIcon.Get("file" + ext, false, out tn);
+                if (string.IsNullOrEmpty(tn)) tn = ext.TrimStart('.').ToUpperInvariant() + " File";
+                idx = Images.Images.Count;
+                Images.Images.Add(ic ?? SystemIcons.Application);
+                extMap[ext] = idx;
+                typeMap[ext] = tn;
+                typeName = tn;
                 return idx;
             }
-            string tn;
-            var ic = ShellIcon.Get("file" + ext, false, out tn);
-            if (string.IsNullOrEmpty(tn)) tn = ext.TrimStart('.').ToUpperInvariant() + " File";
-            idx = Images.Images.Count;
-            Images.Images.Add(ic ?? SystemIcons.Application);
-            extMap[ext] = idx;
-            typeMap[ext] = tn;
-            typeName = tn;
-            return idx;
+            catch (ArgumentException)
+            {
+                typeName = "File";
+                return 1;
+            }
         }
     }
 
@@ -514,32 +525,42 @@ namespace ScrcpyGui
             var t = new Thread(delegate ()
             {
                 string outp, err;
-                int code = RunAdb("shell ls -la \"" + path + "\"", out outp, out err);
+                // Trailing slash: ls then lists a symlinked dir's contents
+                // (/sdcard is a link on Android) instead of the link itself.
+                int code = RunAdb("shell ls -la \"" + (path == "/" ? "/" : path + "/") + "\"", out outp, out err);
                 var entries = ParseLs(outp, path);
                 BeginInvoke(new Action(delegate
                 {
-                    lvDev.Items.Clear();
-                    if (path != "/")
+                    try
                     {
-                        var up = new ListViewItem(new string[] { "..", "", icons.FolderType });
-                        up.Tag = new DevEntry { IsDir = true, FullPath = ParentDir(path), Name = ".." };
-                        up.ImageIndex = 0;
-                        lvDev.Items.Add(up);
+                        lvDev.Items.Clear();
+                        if (path != "/")
+                        {
+                            var up = new ListViewItem(new string[] { "..", "", icons.FolderType });
+                            up.Tag = new DevEntry { IsDir = true, FullPath = ParentDir(path), Name = ".." };
+                            up.ImageIndex = 0;
+                            lvDev.Items.Add(up);
+                        }
+                        foreach (var de in entries)
+                        {
+                            // tn must be assigned on both paths or csc rejects it (CS0165)
+                            string tn;
+                            int ii;
+                            if (de.IsDir) { ii = 0; tn = icons.FolderType; }
+                            else { ii = icons.FileIndex(de.Name, out tn); }
+                            var it = new ListViewItem(new string[] {
+                                de.Name, de.IsDir ? "" : FmtSize(de.Size), tn });
+                            it.Tag = de;
+                            it.ImageIndex = ii;
+                            lvDev.Items.Add(it);
+                        }
+                        SetBusy(false, code == 0 ? "" : "adb: " + err.Trim());
                     }
-                    foreach (var de in entries)
+                    catch (Exception ex)
                     {
-                        // tn must be assigned on both paths or csc rejects it (CS0165)
-                        string tn;
-                        int ii;
-                        if (de.IsDir) { ii = 0; tn = icons.FolderType; }
-                        else { ii = icons.FileIndex(de.Name, out tn); }
-                        var it = new ListViewItem(new string[] {
-                            de.Name, de.IsDir ? "" : FmtSize(de.Size), tn });
-                        it.Tag = de;
-                        it.ImageIndex = ii;
-                        lvDev.Items.Add(it);
+                        // odd ls output must degrade to a status line, not a crash dialog
+                        SetBusy(false, "listing error: " + ex.Message);
                     }
-                    SetBusy(false, code == 0 ? "" : "adb: " + err.Trim());
                 }));
             });
             t.IsBackground = true;
@@ -595,16 +616,25 @@ namespace ScrcpyGui
                     // name may contain spaces: everything after the time field
                     int nameIdx = 7;
                     string name = string.Join(" ", parts, nameIdx, parts.Length - nameIdx);
-                    if (name == "." || name == "..") continue;
-                    // symlink "a -> b": keep the link name only
-                    int arrow = name.IndexOf(" -> ");
-                    if (arrow > 0) name = name.Substring(0, arrow);
+                    // strip control bytes (ANSI color, stray escapes) - Windows
+                    // path APIs reject them and the shell can emit them
+                    var clean = new StringBuilder(name.Length);
+                    foreach (char c in name) if (c >= ' ') clean.Append(c);
+                    name = clean.ToString().Trim();
+                    if (name == "." || name == ".." || name.Length == 0) continue;
+                    // symlink "a -> b": keep the link name only, tolerate odd spacing
+                    int arrow = name.IndexOf("->");
+                    if (arrow > 0) name = name.Substring(0, arrow).TrimEnd();
+                    if (name.Length == 0) continue;
                     long size = 0;
                     long.TryParse(parts[4], out size);
+                    // symlinks on Android almost always point to directories
+                    // (/sdcard, /storage/emulated/0) - show them as folders
+                    bool isDir = line.StartsWith("d") || line.StartsWith("l");
                     list.Add(new DevEntry
                     {
                         Name = name,
-                        IsDir = line.StartsWith("d"),
+                        IsDir = isDir,
                         Size = size,
                         FullPath = (basePath == "/" ? "" : basePath) + "/" + name
                     });
