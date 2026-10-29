@@ -528,10 +528,13 @@ namespace ScrcpyGui
                     }
                     foreach (var de in entries)
                     {
+                        // tn must be assigned on both paths or csc rejects it (CS0165)
                         string tn;
-                        int ii = de.IsDir ? 0 : icons.FileIndex(de.Name, out tn);
+                        int ii;
+                        if (de.IsDir) { ii = 0; tn = icons.FolderType; }
+                        else { ii = icons.FileIndex(de.Name, out tn); }
                         var it = new ListViewItem(new string[] {
-                            de.Name, de.IsDir ? "" : FmtSize(de.Size), de.IsDir ? icons.FolderType : tn });
+                            de.Name, de.IsDir ? "" : FmtSize(de.Size), tn });
                         it.Tag = de;
                         it.ImageIndex = ii;
                         lvDev.Items.Add(it);
