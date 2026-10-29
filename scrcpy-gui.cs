@@ -1761,8 +1761,8 @@ namespace ScrcpyGui
                             : "adb cannot reach " + bmLabel + " over WiFi" +
                               (usbSerial.Length > 0 ? " or USB (" + usbSerial + ")" : "") +
                               ". The browser opens but listings will fail until adb connects.\r\n");
-                        var f = new FileExplorerForm(adbPath, finalSerial, bmLabel);
-                        f.Show(this);
+                        var bmForm = new FileExplorerForm(adbPath, finalSerial, bmLabel);
+                        bmForm.Show(this);
                     }));
                 });
                 t.IsBackground = true;
