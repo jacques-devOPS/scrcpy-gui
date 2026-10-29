@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.40
+
+### Added
+- **Files** in the bookmark right-click menu, below Mirror and DeX. It opens the file explorer for that bookmark, using the same WiFi-then-USB connection as the Files button, and always acts on the bookmark clicked, even if a device row is still selected in the hidden Devices panel.
+
 ## 1.1.39
 
 ### Fixed

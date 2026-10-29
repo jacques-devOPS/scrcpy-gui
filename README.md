@@ -1,4 +1,4 @@
-# scrcpy GUI v1.1.39
+# scrcpy GUI v1.1.40
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows without touching a command line.
 
@@ -12,7 +12,7 @@ Created by **Jacques Sabah**, with interface design input from **Sam Trindade**.
 - **Virtual displays** — launch DeX or other VD modes. Resolution and DPI are independent, writable fields: presets or any custom value.
 - **Bookmarks** — save devices by name and IP. Name and IP are yours to edit; serial and model are read from the device whenever it connects, so the serial column always shows which physical phone answers at that address.
 - **Sessions** — live list of running scrcpy windows with kill controls (selected / all for device / all windows).
-- **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with the **Files** button in the Console strip.
+- **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with the **Files** button in the Console strip, or **Files** in a bookmark's right-click menu.
 - **Window geometry** — "Save layout" in the main window records the position and size of every open mirror at once, and restores them on the next launch.
 - **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit).
 - **scrcpy updates** — monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open.

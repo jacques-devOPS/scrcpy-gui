@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.39";
+        public const string GuiVersion = "1.1.40";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -1733,10 +1733,12 @@ namespace ScrcpyGui
 
         // Open the two-pane ADB file browser for the selected device row,
         // or for the selected bookmark (address:5555, connecting first).
-        void OnOpenFiles(object sender, EventArgs e)
+        void OnOpenFiles(object sender, EventArgs e) { OpenFiles(false); }
+
+        void OpenFiles(bool fromBookmarks)
         {
             string serial = null, label = null;
-            if (lvDevices.SelectedItems.Count > 0)
+            if (!fromBookmarks && lvDevices.SelectedItems.Count > 0)
             {
                 serial = lvDevices.SelectedItems[0].SubItems[1].Text;
                 string ip = lvDevices.SelectedItems[0].SubItems[3].Text;
@@ -2045,6 +2047,7 @@ namespace ScrcpyGui
             // inside each, not something to do on its own.
             menu.Items.Add("Mirror", null, delegate (object s, EventArgs a) { OnBmConnectMirror(); });
             menu.Items.Add("DeX", null, delegate (object s, EventArgs a) { LaunchSelected("VD", true); });
+            menu.Items.Add("Files", null, delegate (object s, EventArgs a) { OpenFiles(true); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Edit name", null, delegate (object s, EventArgs a) { BmBeginEdit(0); });
             menu.Items.Add("Edit IP", null, delegate (object s, EventArgs a) { BmBeginEdit(1); });
