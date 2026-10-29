@@ -151,6 +151,7 @@ namespace ScrcpyGui
             public bool IsDir;
             public long Size;
             public string FullPath;
+            public string Date = "";    // "yyyy-MM-dd HH:mm" from ls -la
         }
 
         // An entry in the jump-to combos (drives, common folders, device roots).
@@ -669,7 +670,8 @@ namespace ScrcpyGui
                         Name = name,
                         IsDir = isDir,
                         Size = size,
-                        FullPath = (basePath == "/" ? "" : basePath) + "/" + name
+                        FullPath = (basePath == "/" ? "" : basePath) + "/" + name,
+                        Date = parts[5] + " " + parts[6]
                     });
                 }
             }
@@ -933,7 +935,7 @@ namespace ScrcpyGui
         class XferItem
         {
             public string Verb, Src, Name, Dest, DestPath, Error;
-            public bool IsDir;
+            public bool IsDir, Renamed;
             public long Size = -1;          // -1 = not known yet
             public volatile int State;      // 0 queued, 1 running, 2 done, 3 failed
         }
@@ -1022,11 +1024,15 @@ namespace ScrcpyGui
             {
                 foreach (var it in batch)
                     if (it.Size < 0) it.Size = pull ? RemoteSize(it.Src, it.IsDir) : LocalSize(it.Src);
+                var accepted = ResolveConflicts(pull, batch, dest);
+                int skipped = batch.Count - accepted.Count;
+                if (accepted.Count == 0)
+                    UI(delegate () { if (!xferBusy) SetStatus("nothing to transfer: " + skipped + " item(s) skipped"); });
                 lock (xferLock)
                 {
-                    xferItems.AddRange(batch);
+                    xferItems.AddRange(accepted);
                     Interlocked.Decrement(ref measuring);
-                    if (xferRunner == null)
+                    if (accepted.Count > 0 && xferRunner == null)
                     {
                         xferRunner = new Thread(new ThreadStart(RunQueue));
                         xferRunner.IsBackground = true;
@@ -1036,6 +1042,194 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // ------------------------------------------------ name conflicts
+        // Runs on the sizing thread before a batch joins the queue. Every item
+        // whose name already exists at the destination gets a prompt (size and
+        // date of both sides); "apply to all" reuses the answer for the batch.
+        // Drags to Windows Explorer land here too: they become pulls.
+        List<XferItem> ResolveConflicts(bool pull, List<XferItem> batch, string dest)
+        {
+            var result = new List<XferItem>();
+            var remoteCache = new Dictionary<string, Dictionary<string, DevEntry>>();
+            Dictionary<string, DevEntry> destRemote = pull ? null : RemoteDir(dest, remoteCache);
+            var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // names taken by this batch
+            int sticky = -1;    // apply-to-all answer: 0 overwrite, 1 skip, 2 rename
+            for (int i = 0; i < batch.Count; i++)
+            {
+                if (cancelXfer) break;
+                var it = batch[i];
+                bool exists = pull
+                    ? File.Exists(it.DestPath) || Directory.Exists(it.DestPath)
+                    : destRemote.ContainsKey(it.Name);
+                exists = exists || reserved.Contains(it.Name);
+                if (!exists)
+                {
+                    reserved.Add(it.Name);
+                    result.Add(it);
+                    continue;
+                }
+
+                int choice = sticky;
+                if (choice < 0)
+                {
+                    long exSize, inSize = it.Size;
+                    string exDate, inDate;
+                    if (pull)
+                    {
+                        exSize = LocalSize(it.DestPath);
+                        exDate = LocalDate(it.DestPath);
+                        DevEntry src = RemoteEntry(it.Src, remoteCache);
+                        inDate = src != null ? src.Date : "";
+                    }
+                    else
+                    {
+                        DevEntry ex;
+                        if (destRemote.TryGetValue(it.Name, out ex))
+                        {
+                            exSize = ex.IsDir ? RemoteSize(it.DestPath, true) : ex.Size;
+                            exDate = ex.Date;
+                        }
+                        else { exSize = -1; exDate = ""; }
+                        inDate = LocalDate(it.Src);
+                    }
+                    // dates share the yyyy-MM-dd HH:mm format, so they compare as text
+                    int cmp = exDate.Length == 16 && inDate.Length == 16 ? string.CompareOrdinal(exDate, inDate) : 0;
+                    string exInfo = Describe(exSize, exDate) + (cmp > 0 ? "   (newer)" : "");
+                    string inInfo = Describe(inSize, inDate) + (cmp < 0 ? "   (newer)" : "");
+                    int remaining = batch.Count - i - 1;
+                    bool applyAll = false;
+                    int c = 1;
+                    try
+                    {
+                        Invoke(new Action(delegate ()
+                        {
+                            c = AskConflict(it.Name, it.IsDir, pull, exInfo, inInfo, remaining, out applyAll);
+                        }));
+                    }
+                    catch { c = 1; }    // window closed mid-prompt: skip
+                    choice = c;
+                    if (applyAll) sticky = c;
+                }
+
+                if (choice == 1) continue;                  // skip
+                if (choice == 2)                            // rename: "name (1).ext"
+                {
+                    string newName = MakeUnique(it.Name, it.IsDir, delegate (string n)
+                    {
+                        if (reserved.Contains(n)) return true;
+                        if (pull) return File.Exists(Path.Combine(dest, n)) || Directory.Exists(Path.Combine(dest, n));
+                        return destRemote.ContainsKey(n);
+                    });
+                    it.Name = newName;
+                    it.DestPath = pull ? Path.Combine(dest, newName) : dest + "/" + newName;
+                    it.Renamed = true;
+                }
+                reserved.Add(it.Name);
+                result.Add(it);                             // overwrite or renamed
+            }
+            return result;
+        }
+
+        static string MakeUnique(string name, bool isDir, Func<string, bool> taken)
+        {
+            string stem = name, ext = "";
+            int dot = name.LastIndexOf('.');
+            if (!isDir && dot > 0) { stem = name.Substring(0, dot); ext = name.Substring(dot); }
+            for (int n = 1; n < 10000; n++)
+            {
+                string cand = stem + " (" + n + ")" + ext;
+                if (!taken(cand)) return cand;
+            }
+            return stem + " (" + Guid.NewGuid().ToString("N").Substring(0, 6) + ")" + ext;
+        }
+
+        // One ls per device folder per batch: name -> entry (size and date).
+        Dictionary<string, DevEntry> RemoteDir(string dir, Dictionary<string, Dictionary<string, DevEntry>> cache)
+        {
+            Dictionary<string, DevEntry> map;
+            if (cache.TryGetValue(dir, out map)) return map;
+            map = new Dictionary<string, DevEntry>();
+            try
+            {
+                string outp, err;
+                RunAdb("shell ls -la \"" + (dir == "/" ? "/" : dir.TrimEnd('/') + "/") + "\"", out outp, out err);
+                foreach (var de in ParseLs(outp, dir == "/" ? "/" : dir.TrimEnd('/')))
+                    map[de.Name] = de;
+            }
+            catch { }
+            cache[dir] = map;
+            return map;
+        }
+
+        DevEntry RemoteEntry(string path, Dictionary<string, Dictionary<string, DevEntry>> cache)
+        {
+            DevEntry de;
+            return RemoteDir(ParentDir(path), cache).TryGetValue(NameOf(path), out de) ? de : null;
+        }
+
+        static string LocalDate(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) return File.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm");
+                if (Directory.Exists(path)) return Directory.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm");
+            }
+            catch { }
+            return "";
+        }
+
+        static string Describe(long size, string date)
+        {
+            return (size >= 0 ? FmtSize(size) : "size unknown")
+                + (date.Length > 0 ? ", modified " + date : "");
+        }
+
+        // 0 overwrite, 1 skip, 2 rename. Esc = skip.
+        int AskConflict(string name, bool isDir, bool pull, string existing, string incoming,
+                        int remaining, out bool applyAll)
+        {
+            var f = new Form
+            {
+                Text = isDir ? "Folder already exists" : "File already exists",
+                Width = 560, Height = 250,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false
+            };
+            var lbl = new Label
+            {
+                Left = 12, Top = 12, Width = 520, Height = 36, AutoEllipsis = true,
+                Text = (isDir ? "A folder" : "A file") + " named \"" + name + "\" already exists "
+                    + (pull ? "in the local folder." : "in the device folder.")
+                    + (isDir ? " Overwrite merges the folders." : "")
+            };
+            var bold = new Font(lbl.Font, FontStyle.Bold);
+            var lblEx = new Label { Left = 12, Top = 56, Width = 90, Text = "Existing:", Font = bold };
+            var valEx = new Label { Left = 104, Top = 56, Width = 428, Text = existing, AutoEllipsis = true };
+            var lblIn = new Label { Left = 12, Top = 80, Width = 90, Text = "Incoming:", Font = bold };
+            var valIn = new Label { Left = 104, Top = 80, Width = 428, Text = incoming, AutoEllipsis = true };
+            var chk = new CheckBox
+            {
+                Left = 12, Top = 112, Width = 520,
+                Text = "Apply to all conflicts in this transfer"
+                    + (remaining > 0 ? " (" + remaining + " more item(s) to check)" : ""),
+                Enabled = remaining > 0
+            };
+            var btnOver = new Button { Text = "Overwrite", Left = 196, Top = 160, Width = 105, DialogResult = DialogResult.Yes };
+            var btnRen = new Button { Text = "Rename", Left = 309, Top = 160, Width = 105, DialogResult = DialogResult.Retry };
+            var btnSkip = new Button { Text = "Skip", Left = 422, Top = 160, Width = 105, DialogResult = DialogResult.No };
+            f.Controls.AddRange(new Control[] { lbl, lblEx, valEx, lblIn, valIn, chk, btnOver, btnRen, btnSkip });
+            f.AcceptButton = btnSkip;   // Enter never overwrites by accident
+            f.CancelButton = btnSkip;
+            var r = f.ShowDialog(this);
+            applyAll = chk.Checked;
+            f.Dispose();
+            bold.Dispose();
+            if (r == DialogResult.Yes) return 0;
+            if (r == DialogResult.Retry) return 2;
+            return 1;
         }
 
         void XferWorker()
@@ -1050,7 +1244,10 @@ namespace ScrcpyGui
                 }
                 it.State = 1;
                 string tail;
-                int code = RunAdbStream(it.Verb + " \"" + it.Src + "\" \"" + it.Dest + "\"", null, out tail);
+                // renamed: target the new full path; otherwise the folder (a folder
+                // target that already exists would nest a directory inside itself)
+                string target = it.Renamed ? it.DestPath : it.Dest;
+                int code = RunAdbStream(it.Verb + " \"" + it.Src + "\" \"" + target + "\"", null, out tail);
                 if (code == 0) it.State = 2;
                 else { it.Error = cancelXfer ? "cancelled" : LastLine(tail); it.State = 3; }
             }

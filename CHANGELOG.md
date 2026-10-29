@@ -8,6 +8,15 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.38
+
+### Added
+- File explorer asks before replacing anything. When a pushed or pulled item already exists at the destination, a prompt offers **Overwrite**, **Skip** or **Rename** (`name (1).ext`), with **Apply to all** for the rest of the transfer. It shows the size and modification date of both the existing and the incoming item and marks the newer one. Enter and Esc choose Skip, so nothing is overwritten by accident.
+- The check covers every route: buttons, context menus, drag between panes, drag in from Windows Explorer, and drag out to Windows Explorer (which is handled as a pull into the drop folder).
+
+### Fixed
+- Pushing or pulling over existing files replaced them silently.
+
 ## 1.1.37
 
 ### Added
