@@ -8,6 +8,25 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.33
+
+### Added
+- **File explorer** (new `FileExplorer.cs`, compiled into both builds): two-pane ADB file browser. Local filesystem on the left, device storage on the right; opened with the **Files** button.
+  - Transfers run `adb pull` / `adb push` on background threads with per-item status; the interface never freezes.
+  - Drag-and-drop between the panes, drag files in from Windows Explorer to push, and drag device items out to Explorer (staged through a temp folder, cleaned up on close).
+  - Explorer-style navigation: Back / Forward / Up buttons, editable path bar, Refresh, and per-pane history.
+  - Local pane: drive picker listing all ready drives plus Downloads, Documents, Desktop and Pictures.
+  - Device pane: storage shortcuts (internal storage, Download, DCIM, Pictures, Movies, Music, Documents, SD cards / USB, root).
+  - Real Windows shell folder and per-extension file icons via `SHGetFileInfo`; Explorer type names in the Type column.
+  - Right-click context menus on both panes: Open, transfer, New folder, Copy path, Delete (with confirmation), Refresh. Double-clicking a local file opens it with its Windows association.
+
+### Changed
+- **Files** button moved from the Devices panel to the Console strip, opposite **Clear**.
+
+### Fixed
+- Symlinked device directories (`/sdcard`) listed the link itself instead of its contents.
+- Shell escape bytes and symlink arrows in device listings crashed the icon lookup (`ArgumentException`); odd names now fall back to a generic icon and a failed listing degrades to a status line.
+
 ## 1.1.29
 
 ### Changed

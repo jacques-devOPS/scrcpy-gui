@@ -1,5 +1,5 @@
 // ============================================================
-//  scrcpy GUI v1.1.29 - user interface wrapper for scrcpy
+//  scrcpy GUI v1.1.33 - user interface wrapper for scrcpy
 //    Idea and implementation by Jacques Sabah
 //    GUI suggestion by Sam Trindade
 //    AI generated code. Free and open source - MIT licence.
@@ -46,8 +46,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Jacques Sabah")]
 [assembly: AssemblyProduct("scrcpy GUI")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. MIT licence.")]
-[assembly: AssemblyVersion("1.1.29.0")]
-[assembly: AssemblyFileVersion("1.1.29.0")]
+[assembly: AssemblyVersion("1.1.33.0")]
+[assembly: AssemblyFileVersion("1.1.33.0")]
 
 namespace ScrcpyGui
 {
@@ -93,7 +93,7 @@ namespace ScrcpyGui
     public class MainForm : Form
     {
         // Versioning: 1.0.x, last digit increments on every delivery.
-        const string GuiVersion = "1.1.29";
+        const string GuiVersion = "1.1.33";
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
@@ -291,7 +291,7 @@ namespace ScrcpyGui
             btnMirror = MakeBtn("Mirror", devButtons);
             btnVd = MakeBtn("DeX display", devButtons);
             btnBookmarkDev = MakeBtn("Bookmark", devButtons);
-            btnFiles = MakeBtn("Files", devButtons);
+
             gbDev.Controls.Add(lvDevices);
             gbDev.Controls.Add(devButtons);
             devPanel.Controls.Add(gbDev, 0, 0);
@@ -315,10 +315,12 @@ namespace ScrcpyGui
                 Dock = DockStyle.Fill, Font = new Font(FontFamily.GenericMonospace, 8.5f)
             };
             gbOut.Controls.Add(txtOutput);
-            var conStrip = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30 };
-            var btnClearCon = new Button { Text = "Clear", AutoSize = true };
+            var conStrip = new Panel { Dock = DockStyle.Bottom, Height = 30 };
+            var btnClearCon = new Button { Text = "Clear", AutoSize = true, Dock = DockStyle.Left };
+            btnFiles = new Button { Text = "Files", AutoSize = true, Dock = DockStyle.Right };
             btnClearCon.Click += delegate { txtOutput.Clear(); };
             conStrip.Controls.Add(btnClearCon);
+            conStrip.Controls.Add(btnFiles);
             gbOut.Controls.Add(conStrip);
 
 

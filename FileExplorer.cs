@@ -333,6 +333,12 @@ namespace ScrcpyGui
                 var paths = e.Data.GetData("dev-paths") as List<string>;
                 if (paths != null) StartPull(paths);
             };
+
+            // right-click context menus on both panes
+            lvLocal.ContextMenuStrip = BuildLocalMenu();
+            lvDev.ContextMenuStrip = BuildDevMenu();
+            lvLocal.MouseDown += SelectOnRightClick(lvLocal);
+            lvDev.MouseDown += SelectOnRightClick(lvDev);
         }
 
         Button NavBtn(Control parent, string text, int left, int width, EventHandler onClick)
@@ -491,7 +497,11 @@ namespace ScrcpyGui
         {
             if (lvLocal.SelectedItems.Count == 0) return;
             string tag = lvLocal.SelectedItems[0].Tag as string;
-            if (tag != null && Directory.Exists(tag)) NavigateLocal(tag, true);
+            if (tag == null) return;
+            if (Directory.Exists(tag)) { NavigateLocal(tag, true); return; }
+            // files open with their Windows association, like Explorer
+            try { Process.Start(tag); }
+            catch (Exception ex) { SetStatus("open failed: " + ex.Message); }
         }
 
         List<string> SelectedLocalPaths()
@@ -646,6 +656,166 @@ namespace ScrcpyGui
                 return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             });
             return list;
+        }
+
+        // ------------------------------------------------ context menus
+        // right-click selects the item under the cursor first, like Explorer
+        MouseEventHandler SelectOnRightClick(ListView lv)
+        {
+            return delegate (object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Right) return;
+                var hit = lv.GetItemAt(e.X, e.Y);
+                if (hit != null && !hit.Selected)
+                {
+                    lv.SelectedItems.Clear();
+                    hit.Selected = true;
+                }
+            };
+        }
+
+        ContextMenuStrip BuildLocalMenu()
+        {
+            var m = new ContextMenuStrip();
+            m.Items.Add("Open", null, delegate { OnLocalActivate(null, EventArgs.Empty); });
+            m.Items.Add("Upload (push)", null, delegate { StartPush(); });
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("New folder...", null, delegate { NewFolderLocal(); });
+            m.Items.Add("Copy path", null, delegate { CopyPaths(SelectedLocalPaths()); });
+            m.Items.Add("Delete...", null, delegate { DeleteLocal(); });
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Refresh", null, delegate { NavigateLocal(txtLocalPath.Text, false); });
+            return m;
+        }
+
+        ContextMenuStrip BuildDevMenu()
+        {
+            var m = new ContextMenuStrip();
+            m.Items.Add("Open", null, delegate { OnDevActivate(null, EventArgs.Empty); });
+            m.Items.Add("Download (pull)", null, delegate { StartPull(); });
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("New folder...", null, delegate { NewFolderDevice(); });
+            m.Items.Add("Copy path", null, delegate { CopyPaths(SelectedDevPaths()); });
+            m.Items.Add("Delete...", null, delegate { DeleteDevice(); });
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Refresh", null, delegate { NavigateDevice(txtDevPath.Text, false); });
+            return m;
+        }
+
+        void CopyPaths(List<string> paths)
+        {
+            if (paths.Count == 0) return;
+            try { Clipboard.SetText(string.Join(Environment.NewLine, paths)); }
+            catch { }
+        }
+
+        // Minimal text prompt - WinForms has none built in.
+        static bool Prompt(string title, string label, out string value)
+        {
+            value = null;
+            var f = new Form
+            {
+                Text = title, Width = 400, Height = 150,
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false
+            };
+            var lbl = new Label { Text = label, Left = 12, Top = 12, Width = 360 };
+            var tb = new TextBox { Left = 12, Top = 36, Width = 360 };
+            var ok = new Button { Text = "OK", Left = 208, Top = 70, Width = 80, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "Cancel", Left = 294, Top = 70, Width = 80, DialogResult = DialogResult.Cancel };
+            f.Controls.Add(lbl);
+            f.Controls.Add(tb);
+            f.Controls.Add(ok);
+            f.Controls.Add(cancel);
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            if (f.ShowDialog() != DialogResult.OK) return false;
+            value = tb.Text.Trim();
+            return value.Length > 0;
+        }
+
+        static bool ValidName(string name)
+        {
+            return name.Length > 0 && name.IndexOfAny(new char[] { '/', '\\' }) < 0;
+        }
+
+        void NewFolderLocal()
+        {
+            string name;
+            if (!Prompt("New folder", "Folder name:", out name) || !ValidName(name)) return;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(txtLocalPath.Text, name));
+                NavigateLocal(txtLocalPath.Text, false);
+            }
+            catch (Exception ex) { SetStatus("mkdir failed: " + ex.Message); }
+        }
+
+        void NewFolderDevice()
+        {
+            string name;
+            if (!Prompt("New folder on device", "Folder name:", out name) || !ValidName(name)) return;
+            string dir = CurDevDir() + "/" + name;
+            SetBusy(true, "mkdir " + name);
+            var t = new Thread(delegate ()
+            {
+                string outp, err;
+                int code = RunAdb("shell mkdir \"" + dir + "\"", out outp, out err);
+                BeginInvoke(new Action(delegate
+                {
+                    SetBusy(false, code == 0 ? "" : "mkdir failed: " + err.Trim());
+                    NavigateDevice(txtDevPath.Text, false);
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void DeleteLocal()
+        {
+            var paths = SelectedLocalPaths();
+            if (paths.Count == 0) return;
+            if (MessageBox.Show("Delete " + paths.Count + " local item(s)? This cannot be undone.",
+                "Delete", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            int failed = 0;
+            foreach (string p in paths)
+            {
+                try
+                {
+                    if (Directory.Exists(p)) Directory.Delete(p, true);
+                    else File.Delete(p);
+                }
+                catch { failed++; }
+            }
+            SetStatus(failed == 0 ? "deleted" : failed + " item(s) could not be deleted");
+            NavigateLocal(txtLocalPath.Text, false);
+        }
+
+        void DeleteDevice()
+        {
+            var paths = SelectedDevPaths();
+            if (paths.Count == 0 || busy) return;
+            if (MessageBox.Show("Delete " + paths.Count + " item(s) from the device? This cannot be undone.",
+                "Delete on device", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            SetBusy(true, "deleting " + paths.Count + " item(s)");
+            var t = new Thread(delegate ()
+            {
+                int failed = 0;
+                foreach (string p in paths)
+                {
+                    string outp, err;
+                    if (RunAdb("shell rm -rf \"" + p + "\"", out outp, out err) != 0) failed++;
+                }
+                int f = failed;
+                BeginInvoke(new Action(delegate
+                {
+                    SetBusy(false, f == 0 ? "deleted" : f + " item(s) could not be deleted");
+                    NavigateDevice(txtDevPath.Text, false);
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         // ------------------------------------------------ drag-out staging
