@@ -127,7 +127,7 @@ namespace ScrcpyGui
 
         ListView lvDevices, lvBookmarks, lvSessions;
         TextBox txtOutput;
-        Button btnRefresh, btnMirror, btnVd, btnKillSel, btnKillDev, btnKillAll, btnBookmarkDev, btnSaveGeom;
+        Button btnRefresh, btnMirror, btnVd, btnKillSel, btnKillDev, btnKillAll, btnBookmarkDev, btnSaveGeom, btnFiles;
         Button btnConnectAll, btnBmDex, btnBmAdd;
         System.Windows.Forms.Timer saveFlashTimer;
         TextBox bmEditBox;
@@ -291,6 +291,7 @@ namespace ScrcpyGui
             btnMirror = MakeBtn("Mirror", devButtons);
             btnVd = MakeBtn("DeX display", devButtons);
             btnBookmarkDev = MakeBtn("Bookmark", devButtons);
+            btnFiles = MakeBtn("Files", devButtons);
             gbDev.Controls.Add(lvDevices);
             gbDev.Controls.Add(devButtons);
             devPanel.Controls.Add(gbDev, 0, 0);
@@ -481,6 +482,7 @@ namespace ScrcpyGui
             btnMirror.Click += delegate { LaunchSelected("Mirror"); };
             btnVd.Click += delegate { LaunchSelected("VD"); };
             btnBookmarkDev.Click += OnBookmarkDevice;
+            btnFiles.Click += OnOpenFiles;
             btnSaveGeom.Click += delegate { SaveAllGeometry(); };
             btnKillSel.Click += OnKillSelectedSession;
             btnKillDev.Click += OnKillDevice;
@@ -1718,6 +1720,21 @@ namespace ScrcpyGui
         string DexArgs()
         {
             return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim();
+        }
+
+        // Open the two-pane ADB file browser for the selected device row.
+        void OnOpenFiles(object sender, EventArgs e)
+        {
+            if (lvDevices.SelectedItems.Count == 0)
+            {
+                AppendOutput("Select a device row first.\r\n");
+                return;
+            }
+            string serial = lvDevices.SelectedItems[0].SubItems[1].Text;
+            string ip = lvDevices.SelectedItems[0].SubItems[3].Text;
+            string label = LabelForDevice(serial, ip);
+            var f = new FileExplorerForm(adbPath, serial, label);
+            f.Show(this);
         }
 
         void LaunchSelected(string kind) { LaunchSelected(kind, false); }

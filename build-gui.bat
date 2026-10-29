@@ -17,11 +17,11 @@ set ICON=
 if exist scrcpy-gui.ico set ICON=/win32icon:scrcpy-gui.ico
 set REFS=/r:System.Windows.Forms.dll /r:System.Drawing.dll
 
-"%CSC%" /nologo /target:winexe /out:scrcpy-gui.exe %ICON% %REFS% scrcpy-gui.cs
+"%CSC%" /nologo /target:winexe /out:scrcpy-gui.exe %ICON% %REFS% scrcpy-gui.cs FileExplorer.cs
 if errorlevel 1 goto failed
 echo Built scrcpy-gui.exe          (portable)
 
-"%CSC%" /nologo /target:winexe /out:scrcpy-gui-profile.exe /define:PROFILE_BUILD %ICON% %REFS% scrcpy-gui.cs
+"%CSC%" /nologo /target:winexe /out:scrcpy-gui-profile.exe /define:PROFILE_BUILD %ICON% %REFS% scrcpy-gui.cs FileExplorer.cs
 if errorlevel 1 goto failed
 echo Built scrcpy-gui-profile.exe  (data in %%APPDATA%%\scrcpyGUI)
 echo.
