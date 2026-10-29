@@ -1,7 +1,8 @@
 // ============================================================
 //  FileExplorer.cs - two-pane ADB file browser popup for scrcpy GUI
-//    Left: local filesystem. Right: device filesystem via adb shell.
-//    Transfers run through adb pull/push on background threads.
+//    Explorer-style: shell folder/file icons, Back/Forward/Up,
+//    drive picker (local), storage shortcuts (device),
+//    drag-and-drop between panes and to/from Windows Explorer.
 //  Target: .NET Framework 4.5+ (same as scrcpy-gui.cs)
 //  AI generated code. Free and open source - MIT licence.
 // ============================================================
@@ -10,31 +11,126 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace ScrcpyGui
 {
+    // Small icons straight from the Windows shell: real folder icon,
+    // real per-extension file icons and Explorer type names. No images to ship.
+    static class ShellIcon
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct SHFILEINFO
+        {
+            public IntPtr hIcon;
+            public int iIcon;
+            public uint dwAttributes;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+        static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes,
+            ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool DestroyIcon(IntPtr hIcon);
+
+        const uint SHGFI_ICON = 0x000000100;
+        const uint SHGFI_SMALLICON = 0x000000001;
+        const uint SHGFI_USEFILEATTRIBUTES = 0x000000010;
+        const uint ATTR_DIR = 0x00000010;
+        const uint ATTR_FILE = 0x00000080;
+
+        // USEFILEATTRIBUTES: the path is not touched on disk, so "file.zip"
+        // returns the real .zip icon without that file existing.
+        public static Icon Get(string path, bool isDir, out string typeName)
+        {
+            var sh = new SHFILEINFO();
+            SHGetFileInfo(path, isDir ? ATTR_DIR : ATTR_FILE, ref sh,
+                (uint)Marshal.SizeOf(sh), SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
+            typeName = sh.szTypeName;
+            if (sh.hIcon == IntPtr.Zero) return null;
+            Icon ic = (Icon)Icon.FromHandle(sh.hIcon).Clone();
+            DestroyIcon(sh.hIcon);
+            return ic;
+        }
+    }
+
+    // ImageList fed by the shell; per-extension icons fetched once and cached.
+    class ShellIconCache
+    {
+        public readonly ImageList Images;
+        public readonly string FolderType;
+        readonly Dictionary<string, int> extMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> typeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public ShellIconCache()
+        {
+            Images = new ImageList { ImageSize = new Size(16, 16), ColorDepth = ColorDepth.Depth32Bit };
+            string tn;
+            var folder = ShellIcon.Get("folder", true, out tn);
+            Images.Images.Add(folder ?? SystemIcons.WinLogo);        // 0 = folder
+            FolderType = string.IsNullOrEmpty(tn) ? "Folder" : tn;
+            var generic = ShellIcon.Get("file", false, out tn);
+            Images.Images.Add(generic ?? SystemIcons.Application);   // 1 = generic file
+        }
+
+        public int FileIndex(string name, out string typeName)
+        {
+            string ext = Path.GetExtension(name);
+            if (ext.Length == 0) { typeName = "File"; return 1; }
+            int idx;
+            if (extMap.TryGetValue(ext, out idx))
+            {
+                typeName = typeMap[ext];
+                return idx;
+            }
+            string tn;
+            var ic = ShellIcon.Get("file" + ext, false, out tn);
+            if (string.IsNullOrEmpty(tn)) tn = ext.TrimStart('.').ToUpperInvariant() + " File";
+            idx = Images.Images.Count;
+            Images.Images.Add(ic ?? SystemIcons.Application);
+            extMap[ext] = idx;
+            typeMap[ext] = tn;
+            typeName = tn;
+            return idx;
+        }
+    }
+
     public class FileExplorerForm : Form
     {
         readonly string adbPath;
         readonly string serial;
         readonly string deviceLabel;
+        readonly ShellIconCache icons = new ShellIconCache();
 
         // local pane
         TextBox txtLocalPath;
+        ComboBox cmbLocalPlace;
         ListView lvLocal;
+        Button btnLocalBack, btnLocalFwd;
         // device pane
         TextBox txtDevPath;
+        ComboBox cmbDevPlace;
         ListView lvDev;
+        Button btnDevBack, btnDevFwd;
         // transfer strip
         Label lblXfer;
         ProgressBar barXfer;
-        Button btnUp, btnDown, btnDevUp, btnLocalUp, btnRefreshDev;
+        Button btnUp, btnDown;
 
         volatile bool busy = false;
         string tempDir = null;   // staging area for drag-out to Explorer
+
+        // navigation history, one stack per pane
+        readonly List<string> localHist = new List<string>();
+        int localIdx = -1;
+        readonly List<string> devHist = new List<string>();
+        int devIdx = -1;
 
         // One device entry parsed from `adb shell ls -la` output.
         class DevEntry
@@ -45,6 +141,14 @@ namespace ScrcpyGui
             public string FullPath;
         }
 
+        // An entry in the jump-to combos (drives, common folders, device roots).
+        class Place
+        {
+            public string Label;
+            public string Path;
+            public override string ToString() { return Label; }
+        }
+
         public FileExplorerForm(string adb, string devSerial, string label)
         {
             adbPath = adb;
@@ -52,16 +156,18 @@ namespace ScrcpyGui
             deviceLabel = string.IsNullOrEmpty(label) ? devSerial : label;
 
             Text = "Files - " + deviceLabel;
-            Width = 980;
-            Height = 560;
+            Width = 1100;
+            Height = 640;
+            MinimumSize = new Size(840, 480);
             StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
 
             BuildUi();
             Load += delegate
             {
-                NavigateLocal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-                NavigateDevice("/sdcard/");
+                FillLocalPlaces();
+                FillDevPlaces();
+                NavigateLocal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), true);
+                NavigateDevice("/sdcard", true);
             };
             FormClosed += delegate
             {
@@ -78,54 +184,100 @@ namespace ScrcpyGui
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 70f));
 
-            // -- local group
+            // ---- local pane
             var gbLocal = new GroupBox { Text = "Local", Dock = DockStyle.Fill };
-            txtLocalPath = new TextBox { Dock = DockStyle.Top };
+            var tbLocal = new Panel { Dock = DockStyle.Top, Height = 30 };
+            btnLocalBack = NavBtn(tbLocal, "<", 4, 26, delegate { LocalBack(); });
+            btnLocalFwd = NavBtn(tbLocal, ">", 32, 26, delegate { LocalFwd(); });
+            NavBtn(tbLocal, "Up", 60, 32, delegate { LocalUp(); });
+            cmbLocalPlace = new ComboBox { Left = 96, Top = 4, Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+            cmbLocalPlace.SelectedIndexChanged += delegate
+            {
+                var p = cmbLocalPlace.SelectedItem as Place;
+                if (p != null) NavigateLocal(p.Path, true);
+            };
+            tbLocal.Controls.Add(cmbLocalPlace);
+            txtLocalPath = new TextBox { Left = 252, Top = 5, Anchor = AnchorStyles.Left | AnchorStyles.Top };
             txtLocalPath.KeyDown += delegate (object s, KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Enter) { NavigateLocal(txtLocalPath.Text); e.SuppressKeyPress = true; }
+                if (e.KeyCode == Keys.Enter)
+                {
+                    cmbLocalPlace.SelectedIndex = -1;
+                    NavigateLocal(txtLocalPath.Text, true);
+                    e.SuppressKeyPress = true;
+                }
+            };
+            tbLocal.Controls.Add(txtLocalPath);
+            var btnLocalRef = new Button { Text = "Refresh", Width = 62, Top = 4, Height = 23, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            btnLocalRef.Click += delegate { NavigateLocal(txtLocalPath.Text, false); };
+            tbLocal.Controls.Add(btnLocalRef);
+            tbLocal.Resize += delegate
+            {
+                btnLocalRef.Left = tbLocal.Width - btnLocalRef.Width - 4;
+                txtLocalPath.Width = btnLocalRef.Left - 6 - txtLocalPath.Left;
             };
             lvLocal = MakePane();
             lvLocal.DoubleClick += OnLocalActivate;
-            var localStrip = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 32, FlowDirection = FlowDirection.LeftToRight };
-            btnLocalUp = MkBtn(localStrip, "Up", delegate { LocalUp(); });
-            var btnLocalRef = MkBtn(localStrip, "Refresh", delegate { NavigateLocal(txtLocalPath.Text); });
-            gbLocal.Controls.Add(lvLocal);
-            gbLocal.Controls.Add(txtLocalPath);
-            gbLocal.Controls.Add(localStrip);
-            lvLocal.Dock = DockStyle.Fill;
+            gbLocal.Controls.Add(lvLocal);      // added first: docks Fill LAST
+            gbLocal.Controls.Add(tbLocal);
 
-            // -- device group
+            // ---- device pane
             var gbDev = new GroupBox { Text = "Device: " + deviceLabel, Dock = DockStyle.Fill };
-            txtDevPath = new TextBox { Dock = DockStyle.Top, Text = "/sdcard/" };
+            var tbDev = new Panel { Dock = DockStyle.Top, Height = 30 };
+            btnDevBack = NavBtn(tbDev, "<", 4, 26, delegate { DevBack(); });
+            btnDevFwd = NavBtn(tbDev, ">", 32, 26, delegate { DevFwd(); });
+            NavBtn(tbDev, "Up", 60, 32, delegate { DeviceUp(); });
+            cmbDevPlace = new ComboBox { Left = 96, Top = 4, Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
+            cmbDevPlace.SelectedIndexChanged += delegate
+            {
+                var p = cmbDevPlace.SelectedItem as Place;
+                if (p != null) NavigateDevice(p.Path, true);
+            };
+            tbDev.Controls.Add(cmbDevPlace);
+            txtDevPath = new TextBox { Left = 272, Top = 5, Anchor = AnchorStyles.Left | AnchorStyles.Top };
             txtDevPath.KeyDown += delegate (object s, KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Enter) { NavigateDevice(txtDevPath.Text); e.SuppressKeyPress = true; }
+                if (e.KeyCode == Keys.Enter)
+                {
+                    cmbDevPlace.SelectedIndex = -1;
+                    NavigateDevice(txtDevPath.Text, true);
+                    e.SuppressKeyPress = true;
+                }
+            };
+            tbDev.Controls.Add(txtDevPath);
+            var btnDevRef = new Button { Text = "Refresh", Width = 62, Top = 4, Height = 23, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            btnDevRef.Click += delegate { NavigateDevice(txtDevPath.Text, false); };
+            tbDev.Controls.Add(btnDevRef);
+            tbDev.Resize += delegate
+            {
+                btnDevRef.Left = tbDev.Width - btnDevRef.Width - 4;
+                txtDevPath.Width = btnDevRef.Left - 6 - txtDevPath.Left;
             };
             lvDev = MakePane();
             lvDev.DoubleClick += OnDevActivate;
-            var devStrip = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 32, FlowDirection = FlowDirection.LeftToRight };
-            btnDevUp = MkBtn(devStrip, "Up", delegate { DeviceUp(); });
-            btnRefreshDev = MkBtn(devStrip, "Refresh", delegate { NavigateDevice(txtDevPath.Text); });
             gbDev.Controls.Add(lvDev);
-            gbDev.Controls.Add(txtDevPath);
-            gbDev.Controls.Add(devStrip);
-            lvDev.Dock = DockStyle.Fill;
+            gbDev.Controls.Add(tbDev);
 
-            // -- transfer strip spanning both columns
-            var xfer = new Panel { Dock = DockStyle.Fill };
-            btnDown = new Button { Text = "<< Download (pull)", Left = 8, Top = 6, Width = 150 };
-            btnUp = new Button { Text = "Upload (push) >>", Left = 166, Top = 6, Width = 150 };
-            barXfer = new ProgressBar { Left = 8, Top = 36, Width = 400, Height = 20, Style = ProgressBarStyle.Marquee, Visible = false };
-            lblXfer = new Label { Left = 324, Top = 10, Width = 640, Text = "Ready" };
+            // ---- transfer strip spanning both columns
+            var xfer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            xfer.RowStyles.Add(new RowStyle(SizeType.Absolute, 34f));
+            xfer.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
+            btnDown = new Button { Text = "<< Download (pull)", Width = 150, Height = 24 };
+            btnUp = new Button { Text = "Upload (push) >>", Width = 150, Height = 24 };
+            btns.Controls.Add(btnDown);
+            btns.Controls.Add(btnUp);
+            var statusRow = new Panel { Dock = DockStyle.Fill };
+            lblXfer = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Text = "Ready" };
+            barXfer = new ProgressBar { Dock = DockStyle.Right, Width = 220, Style = ProgressBarStyle.Marquee, Visible = false };
+            statusRow.Controls.Add(lblXfer);    // added first: fills space left after the bar
+            statusRow.Controls.Add(barXfer);
             btnDown.Click += delegate { StartPull(); };
             btnUp.Click += delegate { StartPush(); };
-            xfer.Controls.Add(btnDown);
-            xfer.Controls.Add(btnUp);
-            xfer.Controls.Add(lblXfer);
-            xfer.Controls.Add(barXfer);
+            xfer.Controls.Add(btns, 0, 0);
+            xfer.Controls.Add(statusRow, 0, 1);
 
             root.Controls.Add(gbLocal, 0, 0);
             root.Controls.Add(gbDev, 1, 0);
@@ -133,7 +285,7 @@ namespace ScrcpyGui
             root.SetColumnSpan(xfer, 2);
             Controls.Add(root);
 
-            // drag-and-drop between panes
+            // drag-and-drop: between panes, and to/from Windows Explorer
             lvLocal.ItemDrag += delegate (object s, ItemDragEventArgs e)
             {
                 var paths = SelectedLocalPaths();
@@ -172,6 +324,14 @@ namespace ScrcpyGui
             };
         }
 
+        Button NavBtn(Control parent, string text, int left, int width, EventHandler onClick)
+        {
+            var b = new Button { Text = text, Left = left, Top = 3, Width = width, Height = 23 };
+            b.Click += onClick;
+            parent.Controls.Add(b);
+            return b;
+        }
+
         ListView MakePane()
         {
             var lv = new ListView
@@ -180,20 +340,24 @@ namespace ScrcpyGui
                 FullRowSelect = true,
                 AllowDrop = true,
                 MultiSelect = true,
-                Dock = DockStyle.Fill
+                HideSelection = false,
+                Dock = DockStyle.Fill,
+                SmallImageList = icons.Images
             };
-            lv.Columns.Add("Name", 240);
-            lv.Columns.Add("Size", 90);
-            lv.Columns.Add("Type", 70);
+            lv.Columns.Add("Name", 300);
+            lv.Columns.Add("Size", 80);
+            lv.Columns.Add("Type", 140);
+            lv.Resize += delegate { FitColumns(lv); };
             return lv;
         }
 
-        Button MkBtn(Control parent, string text, EventHandler onClick)
+        // Name column soaks up whatever width the other two don't use.
+        void FitColumns(ListView lv)
         {
-            var b = new Button { Text = text, AutoSize = true };
-            b.Click += onClick;
-            parent.Controls.Add(b);
-            return b;
+            if (lv.Columns.Count < 3) return;
+            int w = lv.ClientSize.Width - lv.Columns[1].Width - lv.Columns[2].Width
+                    - SystemInformation.VerticalScrollBarWidth - 6;
+            if (w > 80 && w != lv.Columns[0].Width) lv.Columns[0].Width = w;
         }
 
         DragEventHandler DragAccept(string format)
@@ -204,30 +368,95 @@ namespace ScrcpyGui
             };
         }
 
+        // ------------------------------------------------ jump-to combos
+        void FillLocalPlaces()
+        {
+            cmbLocalPlace.Items.Clear();
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!d.IsReady) continue;
+                    string lbl = d.Name;                     // "C:\"
+                    if (!string.IsNullOrEmpty(d.VolumeLabel)) lbl += "  (" + d.VolumeLabel + ")";
+                    cmbLocalPlace.Items.Add(new Place { Label = lbl, Path = d.RootDirectory.FullName });
+                }
+                catch { }   // one unreadable drive must not hide the rest
+            }
+            string user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            cmbLocalPlace.Items.Add(new Place { Label = "Downloads", Path = Path.Combine(user, "Downloads") });
+            cmbLocalPlace.Items.Add(new Place { Label = "Documents", Path = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) });
+            cmbLocalPlace.Items.Add(new Place { Label = "Desktop", Path = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) });
+            cmbLocalPlace.Items.Add(new Place { Label = "Pictures", Path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) });
+        }
+
+        void FillDevPlaces()
+        {
+            cmbDevPlace.Items.Clear();
+            cmbDevPlace.Items.Add(new Place { Label = "Internal storage", Path = "/sdcard" });
+            cmbDevPlace.Items.Add(new Place { Label = "Download", Path = "/sdcard/Download" });
+            cmbDevPlace.Items.Add(new Place { Label = "DCIM (camera)", Path = "/sdcard/DCIM" });
+            cmbDevPlace.Items.Add(new Place { Label = "Pictures", Path = "/sdcard/Pictures" });
+            cmbDevPlace.Items.Add(new Place { Label = "Movies", Path = "/sdcard/Movies" });
+            cmbDevPlace.Items.Add(new Place { Label = "Music", Path = "/sdcard/Music" });
+            cmbDevPlace.Items.Add(new Place { Label = "Documents", Path = "/sdcard/Documents" });
+            cmbDevPlace.Items.Add(new Place { Label = "SD cards / USB", Path = "/storage" });
+            cmbDevPlace.Items.Add(new Place { Label = "Root (advanced)", Path = "/" });
+        }
+
+        // ------------------------------------------------ history
+        void PushHist(List<string> hist, ref int idx, string path)
+        {
+            if (idx >= 0 && idx < hist.Count && hist[idx] == path) return;
+            if (idx < hist.Count - 1) hist.RemoveRange(idx + 1, hist.Count - idx - 1);
+            hist.Add(path);
+            idx = hist.Count - 1;
+        }
+
+        void UpdateNavButtons()
+        {
+            btnLocalBack.Enabled = localIdx > 0;
+            btnLocalFwd.Enabled = localIdx < localHist.Count - 1;
+            btnDevBack.Enabled = devIdx > 0;
+            btnDevFwd.Enabled = devIdx < devHist.Count - 1;
+        }
+
+        void LocalBack() { if (localIdx > 0) { localIdx--; NavigateLocal(localHist[localIdx], false); } }
+        void LocalFwd() { if (localIdx < localHist.Count - 1) { localIdx++; NavigateLocal(localHist[localIdx], false); } }
+        void DevBack() { if (devIdx > 0) { devIdx--; NavigateDevice(devHist[devIdx], false); } }
+        void DevFwd() { if (devIdx < devHist.Count - 1) { devIdx++; NavigateDevice(devHist[devIdx], false); } }
+
         // ------------------------------------------------ local pane
-        void NavigateLocal(string path)
+        void NavigateLocal(string path, bool push)
         {
             try
             {
                 var dir = new DirectoryInfo(path);
                 txtLocalPath.Text = dir.FullName;
+                if (push) PushHist(localHist, ref localIdx, dir.FullName);
+                UpdateNavButtons();
                 lvLocal.Items.Clear();
                 if (dir.Parent != null)
                 {
-                    var up = new ListViewItem(new string[] { "..", "", "<dir>" });
+                    var up = new ListViewItem(new string[] { "..", "", icons.FolderType });
                     up.Tag = dir.Parent.FullName;
+                    up.ImageIndex = 0;
                     lvLocal.Items.Add(up);
                 }
                 foreach (var d in dir.GetDirectories())
                 {
-                    var it = new ListViewItem(new string[] { d.Name, "", "<dir>" });
+                    var it = new ListViewItem(new string[] { d.Name, "", icons.FolderType });
                     it.Tag = d.FullName;
+                    it.ImageIndex = 0;
                     lvLocal.Items.Add(it);
                 }
                 foreach (var f in dir.GetFiles())
                 {
-                    var it = new ListViewItem(new string[] { f.Name, FmtSize(f.Length), "file" });
+                    string tn;
+                    int ii = icons.FileIndex(f.Name, out tn);
+                    var it = new ListViewItem(new string[] { f.Name, FmtSize(f.Length), tn });
                     it.Tag = f.FullName;
+                    it.ImageIndex = ii;
                     lvLocal.Items.Add(it);
                 }
             }
@@ -242,7 +471,7 @@ namespace ScrcpyGui
             try
             {
                 var parent = Directory.GetParent(txtLocalPath.Text);
-                if (parent != null) NavigateLocal(parent.FullName);
+                if (parent != null) NavigateLocal(parent.FullName, true);
             }
             catch { }
         }
@@ -251,7 +480,7 @@ namespace ScrcpyGui
         {
             if (lvLocal.SelectedItems.Count == 0) return;
             string tag = lvLocal.SelectedItems[0].Tag as string;
-            if (tag != null && Directory.Exists(tag)) NavigateLocal(tag);
+            if (tag != null && Directory.Exists(tag)) NavigateLocal(tag, true);
         }
 
         List<string> SelectedLocalPaths()
@@ -273,12 +502,14 @@ namespace ScrcpyGui
             return p.TrimEnd('/');
         }
 
-        void NavigateDevice(string path)
+        void NavigateDevice(string path, bool push)
         {
             if (busy) return;
             if (!path.StartsWith("/")) path = "/" + path;
             if (path.Length > 1) path = path.TrimEnd('/');
             txtDevPath.Text = path;
+            if (push) PushHist(devHist, ref devIdx, path);
+            UpdateNavButtons();
             SetBusy(true, "ls " + path);
             var t = new Thread(delegate ()
             {
@@ -290,15 +521,19 @@ namespace ScrcpyGui
                     lvDev.Items.Clear();
                     if (path != "/")
                     {
-                        var up = new ListViewItem(new string[] { "..", "", "<dir>" });
+                        var up = new ListViewItem(new string[] { "..", "", icons.FolderType });
                         up.Tag = new DevEntry { IsDir = true, FullPath = ParentDir(path), Name = ".." };
+                        up.ImageIndex = 0;
                         lvDev.Items.Add(up);
                     }
                     foreach (var de in entries)
                     {
+                        string tn;
+                        int ii = de.IsDir ? 0 : icons.FileIndex(de.Name, out tn);
                         var it = new ListViewItem(new string[] {
-                            de.Name, de.IsDir ? "" : FmtSize(de.Size), de.IsDir ? "<dir>" : "file" });
+                            de.Name, de.IsDir ? "" : FmtSize(de.Size), de.IsDir ? icons.FolderType : tn });
                         it.Tag = de;
+                        it.ImageIndex = ii;
                         lvDev.Items.Add(it);
                     }
                     SetBusy(false, code == 0 ? "" : "adb: " + err.Trim());
@@ -318,14 +553,14 @@ namespace ScrcpyGui
 
         void DeviceUp()
         {
-            NavigateDevice(ParentDir(CurDevDir()));
+            NavigateDevice(ParentDir(CurDevDir()), true);
         }
 
         void OnDevActivate(object sender, EventArgs e)
         {
             if (lvDev.SelectedItems.Count == 0) return;
             var de = lvDev.SelectedItems[0].Tag as DevEntry;
-            if (de != null && de.IsDir) NavigateDevice(de.FullPath);
+            if (de != null && de.IsDir) NavigateDevice(de.FullPath, true);
         }
 
         List<string> SelectedDevPaths()
@@ -380,6 +615,7 @@ namespace ScrcpyGui
             return list;
         }
 
+        // ------------------------------------------------ drag-out staging
         // Pull selection into a temp folder so Explorer drag-out has real paths.
         // Returns the temp paths, or null if anything failed.
         string[] PullToTemp(List<string> devPaths)
@@ -452,8 +688,8 @@ namespace ScrcpyGui
                         ? string.Format("{0} complete: {1} item(s)", verb, done)
                         : string.Format("{0}: {1} ok, {2} failed - {3}", verb, done, failed, log));
                     // refresh the receiving pane
-                    if (verb == "pull") NavigateLocal(txtLocalPath.Text);
-                    else NavigateDevice(txtDevPath.Text);
+                    if (verb == "pull") NavigateLocal(txtLocalPath.Text, false);
+                    else NavigateDevice(txtDevPath.Text, false);
                 }));
             });
             t.IsBackground = true;
