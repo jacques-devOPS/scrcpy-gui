@@ -1221,8 +1221,16 @@ namespace ScrcpyGui
             var btnRen = new Button { Text = "Rename", Left = 309, Top = 160, Width = 105, DialogResult = DialogResult.Retry };
             var btnSkip = new Button { Text = "Skip", Left = 422, Top = 160, Width = 105, DialogResult = DialogResult.No };
             f.Controls.AddRange(new Control[] { lbl, lblEx, valEx, lblIn, valIn, chk, btnOver, btnRen, btnSkip });
-            f.AcceptButton = btnSkip;   // Enter never overwrites by accident
+            // Enter presses the FOCUSED button in WinForms, not AcceptButton,
+            // so Skip must hold focus and lead the tab order.
+            btnSkip.TabIndex = 0;
+            btnRen.TabIndex = 1;
+            btnOver.TabIndex = 2;
+            chk.TabIndex = 3;
+            f.AcceptButton = btnSkip;
             f.CancelButton = btnSkip;
+            f.ActiveControl = btnSkip;
+            f.Shown += delegate { btnSkip.Focus(); };
             var r = f.ShowDialog(this);
             applyAll = chk.Checked;
             f.Dispose();
@@ -1247,7 +1255,10 @@ namespace ScrcpyGui
                 // renamed: target the new full path; otherwise the folder (a folder
                 // target that already exists would nest a directory inside itself)
                 string target = it.Renamed ? it.DestPath : it.Dest;
-                int code = RunAdbStream(it.Verb + " \"" + it.Src + "\" \"" + target + "\"", null, out tail);
+                // -a: pull keeps the device file's modification time instead of stamping
+                // the copy time, so conflict dates compare real ages
+                string opts = it.Verb == "pull" ? " -a" : "";
+                int code = RunAdbStream(it.Verb + opts + " \"" + it.Src + "\" \"" + target + "\"", null, out tail);
                 if (code == 0) it.State = 2;
                 else { it.Error = cancelXfer ? "cancelled" : LastLine(tail); it.State = 3; }
             }

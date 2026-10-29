@@ -8,6 +8,12 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.39
+
+### Fixed
+- Conflict prompt: **Overwrite** held keyboard focus, so Enter overwrote despite Skip being the default button. **Skip** now has focus and leads the tab order; Enter and Esc both skip.
+- Pulled files got the copy time as their modification date, so a previously pulled file always looked newer than the original in the conflict prompt. Pulls now run `adb pull -a` and keep the device timestamp. Files pulled before this version keep their copy-time date.
+
 ## 1.1.38
 
 ### Added
