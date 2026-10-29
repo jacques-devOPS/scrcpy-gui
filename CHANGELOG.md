@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.41
+
+### Added
+- **Forward all mouse clicks** setting. When on, mirror and DeX windows pass `--mouse-bind=++++:bhsn`: right and middle clicks reach the device (for example, right-click in aRDP) instead of acting as BACK and HOME. Shift+right-click and Shift+middle-click keep BACK and HOME. Off by default, saved as `forward_clicks` in pref.ini. Needs scrcpy 2.5 or later.
+
 ## 1.1.40
 
 ### Added

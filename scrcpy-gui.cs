@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.40";
+        public const string GuiVersion = "1.1.41";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -104,10 +104,11 @@ namespace ScrcpyGui
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
-        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox";
+        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox", prefForwardClicks = "0";
         volatile bool audioOnCached = false;   // audio stays on the phone unless enabled
         // Window sizing, both read at launch from background threads.
         volatile bool aspectLockCached = true;
+        volatile bool forwardClicksCached = false;   // right/middle click go to the device
         volatile string renderFitCached = "letterbox";
         const string BmFile = "bookmarks.txt";
         const string FallbackVer = "v3.3.4";
@@ -140,7 +141,7 @@ namespace ScrcpyGui
         TextBox bmEditBox;
         ListViewItem bmEditItem;
         int bmEditCol;
-        CheckBox chkConsole, chkAudio, chkLockAspect;
+        CheckBox chkConsole, chkAudio, chkLockAspect, chkForwardClicks;
         RadioButton rbFitLetterbox, rbFitStretched, rbFitUnscaled;
         Button tgConsole;
         bool consoleOpen;
@@ -423,6 +424,10 @@ namespace ScrcpyGui
             // so an older scrcpy that would reject them is unaffected.
             chkLockAspect = new CheckBox { Text = "Lock aspect ratio", Dock = DockStyle.Fill, Checked = true };
             setPanel.Controls.Add(chkLockAspect, 0, 4);
+            // Off: right-click = BACK, middle = HOME (scrcpy default).
+            // On: all clicks reach the device; Shift+click keeps the shortcuts.
+            chkForwardClicks = new CheckBox { Text = "Forward all mouse clicks", Dock = DockStyle.Fill };
+            setPanel.Controls.Add(chkForwardClicks, 1, 4);
             var fitRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
             fitRow.Controls.Add(new Label { Text = "Window fit:", AutoSize = true, Margin = new Padding(3, 7, 10, 0) });
             rbFitLetterbox = new RadioButton { Text = "Letterbox", AutoSize = true, Checked = true };
@@ -1217,7 +1222,8 @@ namespace ScrcpyGui
             string audioFlag = audioOnCached ? "" : "--no-audio ";
             string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
                             + (renderFitCached == "letterbox" ? "" : "--render-fit=" + renderFitCached + " ");
-            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + (extraArgs ?? "");
+            string clickFlag = forwardClicksCached ? "--mouse-bind=++++:bhsn " : "";
+            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + clickFlag + (extraArgs ?? "");
             var psi = new ProcessStartInfo
             {
                 FileName = scrcpyPath, Arguments = args.Trim(), WorkingDirectory = baseDir
@@ -2391,6 +2397,7 @@ namespace ScrcpyGui
                         else if (kl == "audio") prefAudio = v;
                         else if (kl == "aspect_lock") prefAspectLock = v;
                         else if (kl == "render_fit") prefRenderFit = v;
+                        else if (kl == "forward_clicks") prefForwardClicks = v;
                         else if (kl == "update_check") prefUpdateCheck = v;
                     }
                     else if (sec == "last")
@@ -2417,6 +2424,9 @@ namespace ScrcpyGui
             chkLockAspect.Checked = prefAspectLock != "0";
             aspectLockCached = chkLockAspect.Checked;
             chkLockAspect.CheckedChanged += delegate { aspectLockCached = chkLockAspect.Checked; };
+            chkForwardClicks.Checked = prefForwardClicks == "1";
+            forwardClicksCached = chkForwardClicks.Checked;
+            chkForwardClicks.CheckedChanged += delegate { forwardClicksCached = chkForwardClicks.Checked; };
             if (prefRenderFit == "stretched") rbFitStretched.Checked = true;
             else if (prefRenderFit == "unscaled") rbFitUnscaled.Checked = true;
             else rbFitLetterbox.Checked = true;
@@ -2445,6 +2455,7 @@ namespace ScrcpyGui
                 sb.AppendLine("audio=" + prefAudio);
                 sb.AppendLine("aspect_lock=" + prefAspectLock);
                 sb.AppendLine("render_fit=" + prefRenderFit);
+                sb.AppendLine("forward_clicks=" + prefForwardClicks);
                 sb.AppendLine("update_check=" + prefUpdateCheck);
                 sb.AppendLine("[last]");
                 sb.AppendLine("label=" + (lastLabel ?? ""));
@@ -2477,6 +2488,7 @@ namespace ScrcpyGui
             prefMode = (string)cmbMode.SelectedItem;
             prefAudio = chkAudio.Checked ? "1" : "0";
             prefAspectLock = chkLockAspect.Checked ? "1" : "0";
+            prefForwardClicks = chkForwardClicks.Checked ? "1" : "0";
             prefRenderFit = SelectedRenderFit();
             WritePref();
             AppendOutput("Settings saved to pref.ini.\r\n");
