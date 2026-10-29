@@ -967,8 +967,8 @@ namespace ScrcpyGui
             object sync = new object();
             using (var p = Process.Start(psi))
             {
-                var t1 = new Thread(delegate { Drain(p.StandardOutput, onChunk, all, sync); });
-                var t2 = new Thread(delegate { Drain(p.StandardError, onChunk, all, sync); });
+                var t1 = new Thread(delegate () { Drain(p.StandardOutput, onChunk, all, sync); });
+                var t2 = new Thread(delegate () { Drain(p.StandardError, onChunk, all, sync); });
                 t1.IsBackground = true;
                 t2.IsBackground = true;
                 t1.Start();
