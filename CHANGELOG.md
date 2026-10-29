@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.35
+
+### Fixed
+- **Files** on a bookmark row assumed WiFi adb would answer. The GUI now connects on a worker thread (a stale bookmark IP previously froze the window up to adb's timeout), checks `adb devices`, and falls back to the USB serial stored in the bookmark when WiFi adb does not respond. The outcome is reported in the console instead of the browser opening to "device not found".
+
 ## 1.1.34
 
 ### Added

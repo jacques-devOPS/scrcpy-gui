@@ -1,5 +1,5 @@
 // ============================================================
-//  scrcpy GUI v1.1.34 - user interface wrapper for scrcpy
+//  scrcpy GUI v1.1.35 - user interface wrapper for scrcpy
 //    Idea and implementation by Jacques Sabah
 //    GUI suggestion by Sam Trindade
 //    AI generated code. Free and open source - MIT licence.
@@ -46,8 +46,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Jacques Sabah")]
 [assembly: AssemblyProduct("scrcpy GUI")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. MIT licence.")]
-[assembly: AssemblyVersion("1.1.34.0")]
-[assembly: AssemblyFileVersion("1.1.34.0")]
+[assembly: AssemblyVersion("1.1.35.0")]
+[assembly: AssemblyFileVersion("1.1.35.0")]
 
 namespace ScrcpyGui
 {
@@ -93,7 +93,7 @@ namespace ScrcpyGui
     public class MainForm : Form
     {
         // Versioning: 1.0.x, last digit increments on every delivery.
-        const string GuiVersion = "1.1.34";
+        const string GuiVersion = "1.1.35";
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
@@ -1739,21 +1739,35 @@ namespace ScrcpyGui
             {
                 label = lvBookmarks.SelectedItems[0].SubItems[0].Text;
                 string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
+                string usbSerial = lvBookmarks.SelectedItems[0].SubItems.Count > 2
+                    ? lvBookmarks.SelectedItems[0].SubItems[2].Text.Trim() : "";
                 serial = ip + ":" + Port;
-                // best-effort connect so the first listing succeeds right away
-                try
+                // Connect on a worker thread: a stale bookmark IP makes adb wait
+                // out its full timeout. Falls back to the USB serial stored in
+                // the bookmark when WiFi adb does not answer.
+                string bmLabel = label;
+                AppendOutput("Reaching " + serial + " ...\r\n");
+                var t = new Thread(delegate ()
                 {
-                    var psi = new ProcessStartInfo
+                    Adb("connect " + serial);
+                    if (!DeviceListed(serial) && usbSerial.Length > 0 && DeviceListed(usbSerial))
+                        serial = usbSerial;
+                    bool ok = DeviceListed(serial);
+                    string finalSerial = serial;
+                    BeginInvoke(new Action(delegate
                     {
-                        FileName = adbPath, Arguments = "connect " + serial,
-                        UseShellExecute = false, CreateNoWindow = true,
-                        RedirectStandardOutput = true
-                    };
-                    var p = Process.Start(psi);
-                    p.StandardOutput.ReadToEnd();
-                    p.WaitForExit(5000);
-                }
-                catch { }
+                        AppendOutput(ok
+                            ? "Files: " + bmLabel + " via " + finalSerial + "\r\n"
+                            : "adb cannot reach " + bmLabel + " over WiFi" +
+                              (usbSerial.Length > 0 ? " or USB (" + usbSerial + ")" : "") +
+                              ". The browser opens but listings will fail until adb connects.\r\n");
+                        var f = new FileExplorerForm(adbPath, finalSerial, bmLabel);
+                        f.Show(this);
+                    }));
+                });
+                t.IsBackground = true;
+                t.Start();
+                return;
             }
             else
             {
@@ -1762,6 +1776,21 @@ namespace ScrcpyGui
             }
             var f = new FileExplorerForm(adbPath, serial, label);
             f.Show(this);
+        }
+
+        // adb devices: is this serial listed and in "device" state?
+        bool DeviceListed(string serial)
+        {
+            using (var sr = new StringReader(Adb("devices")))
+            {
+                string line;
+                while ((line = sr.ReadLine()) != null)
+                {
+                    line = line.Trim();
+                    if (line.StartsWith(serial) && line.EndsWith("device")) return true;
+                }
+            }
+            return false;
         }
 
         void LaunchSelected(string kind) { LaunchSelected(kind, false); }
