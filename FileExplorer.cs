@@ -926,10 +926,13 @@ namespace ScrcpyGui
             t.Start();
         }
 
-        // ------------------------------------------------ transfers
+        // ------------------------------------------------ transfer queue
+        // Every pull/push request is appended to one queue. Up to ParallelXfers
+        // adb processes drain it; requests made while it runs simply join it.
+        // Progress is measured on the receiving side (bytes actually landed).
         class XferItem
         {
-            public string Src, Name, DestPath, Error;
+            public string Verb, Src, Name, Dest, DestPath, Error;
             public bool IsDir;
             public long Size = -1;          // -1 = not known yet
             public volatile int State;      // 0 queued, 1 running, 2 done, 3 failed
@@ -938,6 +941,11 @@ namespace ScrcpyGui
         const int ParallelXfers = 3;
         volatile bool xferBusy, cancelXfer;
         readonly List<Process> activeProcs = new List<Process>();
+        readonly List<XferItem> xferItems = new List<XferItem>();   // current session, under xferLock
+        readonly object xferLock = new object();
+        int xferNext;           // index of the next queued item, under xferLock
+        int measuring;          // batches still being sized before joining the queue
+        Thread xferRunner;      // null when the queue is idle, under xferLock
 
         // path -> size from the device listing; -1 marks a folder
         Dictionary<string, long> DevSizesFor(List<string> paths)
@@ -963,9 +971,8 @@ namespace ScrcpyGui
         void StartPull(List<string> devPaths, string dest, Dictionary<string, long> sizes)
         {
             if (devPaths.Count == 0) return;
-            if (xferBusy) { SetStatus("A transfer is already running."); return; }
             if (!Directory.Exists(dest)) { SetStatus("Local folder does not exist: " + dest); return; }
-            RunXfer("pull", devPaths, dest, sizes);
+            Enqueue("pull", devPaths, dest, sizes);
         }
 
         void StartPush() { StartPush(SelectedLocalPaths()); }
@@ -973,8 +980,7 @@ namespace ScrcpyGui
         void StartPush(List<string> localPaths)
         {
             if (localPaths.Count == 0) return;
-            if (xferBusy) { SetStatus("A transfer is already running."); return; }
-            RunXfer("push", localPaths, CurDevDir(), null);
+            Enqueue("push", localPaths, CurDevDir(), null);
         }
 
         void CancelXfer()
@@ -992,17 +998,14 @@ namespace ScrcpyGui
             SetStatus("cancelling...");
         }
 
-        // Up to ParallelXfers adb processes at once. Progress is measured on
-        // the receiving side (bytes actually landed), not parsed from adb.
-        void RunXfer(string verb, List<string> sources, string dest, Dictionary<string, long> sizes)
+        // Size the batch off the UI thread, then append it to the queue.
+        void Enqueue(string verb, List<string> sources, string dest, Dictionary<string, long> sizes)
         {
             bool pull = verb == "pull";
-            SetXfer(true);
-            SetStatus(verb + ": measuring " + sources.Count + " item(s)...");
-            var items = new List<XferItem>();
+            var batch = new List<XferItem>();
             foreach (string src in sources)
             {
-                var it = new XferItem { Src = src, Name = NameOf(src) };
+                var it = new XferItem { Verb = verb, Src = src, Dest = dest, Name = NameOf(src) };
                 it.DestPath = pull ? Path.Combine(dest, it.Name) : dest + "/" + it.Name;
                 long sz;
                 if (sizes != null && sizes.TryGetValue(src, out sz))
@@ -1011,127 +1014,181 @@ namespace ScrcpyGui
                     else it.Size = sz;
                 }
                 else if (!pull) it.IsDir = Directory.Exists(src);
-                items.Add(it);
+                batch.Add(it);
             }
+            Interlocked.Increment(ref measuring);
+            SetStatus((xferBusy ? "queued: " : verb + ": preparing ") + batch.Count + " item(s)");
             var t = new Thread(delegate ()
             {
-                // sizes the listing could not give: folders, and local sources
-                foreach (var it in items)
+                foreach (var it in batch)
+                    if (it.Size < 0) it.Size = pull ? RemoteSize(it.Src, it.IsDir) : LocalSize(it.Src);
+                lock (xferLock)
                 {
-                    if (cancelXfer) break;
-                    if (it.Size >= 0) continue;
-                    it.Size = pull ? RemoteSize(it.Src, it.IsDir) : LocalSize(it.Src);
-                }
-                long total = 0;
-                foreach (var it in items) total += Math.Max(0, it.Size);
-
-                var clock = Stopwatch.StartNew();
-                int next = 0;
-                object qlock = new object();
-                var workers = new List<Thread>();
-                int nWorkers = Math.Min(ParallelXfers, items.Count);
-                for (int w = 0; w < nWorkers; w++)
-                {
-                    var wt = new Thread(delegate ()
+                    xferItems.AddRange(batch);
+                    Interlocked.Decrement(ref measuring);
+                    if (xferRunner == null)
                     {
-                        while (!cancelXfer)
-                        {
-                            XferItem it;
-                            lock (qlock)
-                            {
-                                if (next >= items.Count) return;
-                                it = items[next++];
-                            }
-                            it.State = 1;
-                            string tail;
-                            int code = RunAdbStream(verb + " \"" + it.Src + "\" \"" + dest + "\"", null, out tail);
-                            if (code == 0) it.State = 2;
-                            else { it.Error = LastLine(tail); it.State = 3; }
-                        }
-                    });
-                    wt.IsBackground = true;
-                    wt.Start();
-                    workers.Add(wt);
-                }
-
-                long lastBytes = 0;
-                double lastT = 0, speed = 0;
-                long doneBytes = 0;
-                int nDone = 0, nFail = 0;
-                while (true)
-                {
-                    bool alive = false;
-                    foreach (var wt in workers) if (wt.IsAlive) alive = true;
-                    doneBytes = 0; nDone = 0; nFail = 0;
-                    var running = new List<string>();
-                    foreach (var it in items)
-                    {
-                        if (it.State == 2) { doneBytes += Math.Max(0, it.Size); nDone++; }
-                        else if (it.State == 3) nFail++;
-                        else if (it.State == 1)
-                        {
-                            long cur = pull ? LocalSize(it.DestPath) : RemoteSize(it.DestPath, it.IsDir);
-                            if (it.Size >= 0 && cur > it.Size) cur = it.Size;
-                            doneBytes += cur;
-                            running.Add(it.Name);
-                        }
+                        xferRunner = new Thread(new ThreadStart(RunQueue));
+                        xferRunner.IsBackground = true;
+                        xferRunner.Start();
                     }
-                    double now = clock.Elapsed.TotalSeconds;
-                    if (now - lastT >= 0.3)
-                    {
-                        double inst = (doneBytes - lastBytes) / (now - lastT);
-                        speed = speed <= 0 ? inst : speed * 0.6 + inst * 0.4;
-                        lastBytes = doneBytes;
-                        lastT = now;
-                    }
-                    if (!alive) break;
-
-                    int permille = total > 0
-                        ? (int)Math.Min(1000, doneBytes * 1000 / total)
-                        : nDone * 1000 / Math.Max(1, items.Count);
-                    double eta = speed > 1 && total > doneBytes ? (total - doneBytes) / speed : -1;
-                    string msg = verb + " " + (nDone + nFail) + "/" + items.Count
-                        + " | " + string.Join(", ", running.ToArray())
-                        + " | " + FmtSize(doneBytes) + " / " + FmtSize(total)
-                        + " | " + FmtSize((long)Math.Max(0, speed)) + "/s"
-                        + (eta >= 0 ? " | " + FmtTime(eta) + " left" : "");
-                    UI(delegate ()
-                    {
-                        barXfer.Value = Math.Max(0, Math.Min(1000, permille));
-                        SetStatus(msg);
-                    });
-                    Thread.Sleep(400);
                 }
-
-                double secs = Math.Max(0.001, clock.Elapsed.TotalSeconds);
-                string firstErr = null;
-                foreach (var it in items) if (it.State == 3 && firstErr == null) firstErr = it.Name + ": " + it.Error;
-                bool cancelled = cancelXfer;
-                long landed = doneBytes;
-                int okCount = nDone, failCount = nFail;
-                UI(delegate ()
-                {
-                    SetXfer(false);
-                    string avg = FmtSize((long)(landed / secs)) + "/s";
-                    if (cancelled)
-                        SetStatus(verb + " cancelled: " + okCount + " of " + items.Count + " item(s) done");
-                    else if (failCount == 0)
-                        SetStatus(verb + " complete: " + okCount + " item(s), " + FmtSize(landed)
-                            + " in " + FmtTime(secs) + " (" + avg + ")");
-                    else
-                        SetStatus(verb + ": " + okCount + " ok, " + failCount + " failed - " + firstErr);
-                    // refresh the receiving pane
-                    if (pull)
-                    {
-                        if (string.Equals(Path.GetFullPath(dest).TrimEnd('\\'),
-                                Path.GetFullPath(txtLocalPath.Text).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                            NavigateLocal(txtLocalPath.Text, false);
-                    }
-                    else NavigateDevice(txtDevPath.Text, false);
-                });
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        void XferWorker()
+        {
+            while (!cancelXfer)
+            {
+                XferItem it;
+                lock (xferLock)
+                {
+                    if (xferNext >= xferItems.Count) return;
+                    it = xferItems[xferNext++];
+                }
+                it.State = 1;
+                string tail;
+                int code = RunAdbStream(it.Verb + " \"" + it.Src + "\" \"" + it.Dest + "\"", null, out tail);
+                if (code == 0) it.State = 2;
+                else { it.Error = cancelXfer ? "cancelled" : LastLine(tail); it.State = 3; }
+            }
+        }
+
+        // Owns one queue session: starts workers, reports progress, and ends
+        // the session only when nothing is queued and nothing is being sized.
+        void RunQueue()
+        {
+            cancelXfer = false;
+            UI(delegate () { SetXfer(true); });
+            var clock = Stopwatch.StartNew();
+            var workers = new List<Thread>();
+            long lastBytes = 0;
+            double lastT = 0, speed = 0;
+            while (true)
+            {
+                // keep ParallelXfers workers alive while items are queued
+                lock (xferLock)
+                {
+                    workers.RemoveAll(delegate (Thread w) { return !w.IsAlive; });
+                    int queued = xferItems.Count - xferNext;
+                    while (!cancelXfer && workers.Count < ParallelXfers && queued > workers.Count)
+                    {
+                        var wt = new Thread(new ThreadStart(XferWorker));
+                        wt.IsBackground = true;
+                        wt.Start();
+                        workers.Add(wt);
+                    }
+                    if (workers.Count == 0 && (queued == 0 || cancelXfer) && (measuring == 0 || cancelXfer))
+                    {
+                        FinishSession(xferItems.ToArray(), clock.Elapsed.TotalSeconds);
+                        xferItems.Clear();
+                        xferNext = 0;
+                        xferRunner = null;
+                        return;
+                    }
+                }
+
+                XferItem[] items;
+                lock (xferLock) items = xferItems.ToArray();
+                long total = 0, doneBytes = 0;
+                int nDone = 0, nFail = 0, nQueued = 0;
+                var running = new List<string>();
+                foreach (var it in items)
+                {
+                    total += Math.Max(0, it.Size);
+                    if (it.State == 2) { doneBytes += Math.Max(0, it.Size); nDone++; }
+                    else if (it.State == 3) nFail++;
+                    else if (it.State == 0) nQueued++;
+                    else
+                    {
+                        long cur = it.Verb == "pull" ? LocalSize(it.DestPath) : RemoteSize(it.DestPath, it.IsDir);
+                        if (it.Size >= 0 && cur > it.Size) cur = it.Size;
+                        doneBytes += cur;
+                        running.Add(it.Name);
+                    }
+                }
+                double now = clock.Elapsed.TotalSeconds;
+                if (now - lastT >= 0.3)
+                {
+                    double inst = (doneBytes - lastBytes) / (now - lastT);
+                    speed = speed <= 0 ? inst : speed * 0.6 + inst * 0.4;
+                    lastBytes = doneBytes;
+                    lastT = now;
+                }
+                int permille = total > 0
+                    ? (int)Math.Min(1000, doneBytes * 1000 / total)
+                    : (nDone + nFail) * 1000 / Math.Max(1, items.Length);
+                double eta = speed > 1 && total > doneBytes ? (total - doneBytes) / speed : -1;
+                string msg = (nDone + nFail) + "/" + items.Length + " done"
+                    + (nQueued > 0 ? ", " + nQueued + " queued" : "")
+                    + " | " + string.Join(", ", running.ToArray())
+                    + " | " + FmtSize(doneBytes) + " / " + FmtSize(total)
+                    + " | " + FmtSize((long)Math.Max(0, speed)) + "/s"
+                    + (eta >= 0 ? " | " + FmtTime(eta) + " left" : "");
+                UI(delegate ()
+                {
+                    barXfer.Value = Math.Max(0, Math.Min(1000, permille));
+                    SetStatus(msg);
+                });
+                Thread.Sleep(400);
+            }
+        }
+
+        // Called under xferLock, so a new session's SetXfer(true) is queued
+        // to the UI thread after this session's SetXfer(false).
+        void FinishSession(XferItem[] items, double secs)
+        {
+            secs = Math.Max(0.001, secs);
+            long landed = 0;
+            int ok = 0, failed = 0;
+            string firstErr = null;
+            bool anyPull = false, anyPush = false;
+            var pullDests = new List<string>();
+            foreach (var it in items)
+            {
+                if (it.State == 2)
+                {
+                    ok++;
+                    landed += Math.Max(0, it.Size);
+                    if (it.Verb == "pull") { anyPull = true; pullDests.Add(it.Dest); }
+                    else anyPush = true;
+                }
+                else
+                {
+                    failed++;
+                    if (firstErr == null) firstErr = it.Name + ": " + (it.Error ?? "cancelled");
+                }
+            }
+            bool cancelled = cancelXfer;
+            int total = items.Length;
+            UI(delegate ()
+            {
+                SetXfer(false);
+                string avg = FmtSize((long)(landed / secs)) + "/s";
+                if (cancelled)
+                    SetStatus("cancelled: " + ok + " of " + total + " item(s) done");
+                else if (failed == 0)
+                    SetStatus("complete: " + ok + " item(s), " + FmtSize(landed)
+                        + " in " + FmtTime(secs) + " (" + avg + ")");
+                else
+                    SetStatus(ok + " ok, " + failed + " failed - " + firstErr);
+                // refresh whichever pane received files
+                if (anyPull)
+                {
+                    string here = Path.GetFullPath(txtLocalPath.Text).TrimEnd('\\');
+                    foreach (string d in pullDests)
+                    {
+                        if (string.Equals(Path.GetFullPath(d).TrimEnd('\\'), here, StringComparison.OrdinalIgnoreCase))
+                        {
+                            NavigateLocal(txtLocalPath.Text, false);
+                            break;
+                        }
+                    }
+                }
+                if (anyPush) NavigateDevice(txtDevPath.Text, false);
+            });
         }
 
         // Bytes of a device file (stat) or folder (du, KB granularity). 0 if absent.
@@ -1298,7 +1355,6 @@ namespace ScrcpyGui
             barXfer.Value = 0;
             barXfer.Visible = b;
             btnCancel.Visible = b;
-            btnUp.Enabled = btnDown.Enabled = !b;
         }
 
         void SetStatus(string msg) { lblXfer.Text = msg; }

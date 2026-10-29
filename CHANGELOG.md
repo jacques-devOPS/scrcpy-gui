@@ -8,6 +8,14 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.37
+
+### Added
+- File explorer transfer queue. Pull, push and drag requests made while a transfer runs join the queue instead of being refused; up to three items still run in parallel. The status line shows done / total, the number queued, and progress, speed and time left across the whole queue. Upload and Download stay enabled during transfers.
+
+### Changed
+- The version number lives in one place: `AppVersion.GuiVersion` in `scrcpy-gui.cs`. The assembly version, window title, console banner and `build-msi.bat` all read it. README title and this changelog are still edited by hand.
+
 ## 1.1.36
 
 ### Changed

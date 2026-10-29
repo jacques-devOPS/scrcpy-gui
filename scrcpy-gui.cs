@@ -1,5 +1,6 @@
 // ============================================================
-//  scrcpy GUI v1.1.36 - user interface wrapper for scrcpy
+//  scrcpy GUI - user interface wrapper for scrcpy
+//    Version: AppVersion.GuiVersion below - the only place to change it.
 //    Idea and implementation by Jacques Sabah
 //    GUI suggestion by Sam Trindade
 //    AI generated code. Free and open source - MIT licence.
@@ -46,11 +47,18 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Jacques Sabah")]
 [assembly: AssemblyProduct("scrcpy GUI")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. MIT licence.")]
-[assembly: AssemblyVersion("1.1.36.0")]
-[assembly: AssemblyFileVersion("1.1.36.0")]
+[assembly: AssemblyVersion(ScrcpyGui.AppVersion.GuiVersion + ".0")]
+[assembly: AssemblyFileVersion(ScrcpyGui.AppVersion.GuiVersion + ".0")]
 
 namespace ScrcpyGui
 {
+    // Single version source. Feeds the assembly attributes above, the window
+    // title, the console banner, and build-msi.bat (which reads this line).
+    static class AppVersion
+    {
+        public const string GuiVersion = "1.1.37";
+    }
+
     // Small always-on-top progress window for the first-run download.
     public class ProgressForm : Form
     {
@@ -92,8 +100,7 @@ namespace ScrcpyGui
 
     public class MainForm : Form
     {
-        // Versioning: 1.0.x, last digit increments on every delivery.
-        const string GuiVersion = "1.1.36";
+        // Versioning: last digit increments on every delivery - see AppVersion.
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
@@ -208,7 +215,7 @@ namespace ScrcpyGui
 #endif
             adbPath = Path.Combine(baseDir, "adb.exe");
             scrcpyPath = Path.Combine(baseDir, "scrcpy.exe");
-            Text = "scrcpy Manager GUI v" + GuiVersion;
+            Text = "scrcpy Manager GUI v" + AppVersion.GuiVersion;
             Height = DefaultHeight;   // console starts collapsed
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -604,7 +611,7 @@ namespace ScrcpyGui
         // ==================================================== Startup
         void OnFormLoad(object sender, EventArgs e)
         {
-            AppendOutput("scrcpy GUI v" + GuiVersion + " - by JS (free & open source)\r\n");
+            AppendOutput("scrcpy GUI v" + AppVersion.GuiVersion + " - by JS (free & open source)\r\n");
             AppendOutput("Data folder: " + baseDir + "\r\n");
             bool firstRun = !File.Exists(Path.Combine(baseDir, PrefFile));
             LoadPref();
