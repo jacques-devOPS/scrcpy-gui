@@ -133,7 +133,7 @@ namespace ScrcpyGui
         // transfer strip
         Label lblXfer;
         ProgressBar barXfer;
-        Button btnUp, btnDown;
+        Button btnUp, btnDown, btnCancel;
 
         volatile bool busy = false;
         string tempDir = null;   // staging area for drag-out to Explorer
@@ -183,6 +183,8 @@ namespace ScrcpyGui
             };
             FormClosed += delegate
             {
+                CancelXfer();
+                StopDropWatch();
                 // staging area for Explorer drag-out; best-effort cleanup
                 try { if (tempDir != null && Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
                 catch { }
@@ -279,11 +281,14 @@ namespace ScrcpyGui
             var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
             btnDown = new Button { Text = "<< Download (pull)", Width = 150, Height = 24 };
             btnUp = new Button { Text = "Upload (push) >>", Width = 150, Height = 24 };
+            btnCancel = new Button { Text = "Cancel", Width = 90, Height = 24, Visible = false };
+            btnCancel.Click += delegate { CancelXfer(); };
             btns.Controls.Add(btnDown);
             btns.Controls.Add(btnUp);
+            btns.Controls.Add(btnCancel);
             var statusRow = new Panel { Dock = DockStyle.Fill };
             lblXfer = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Text = "Ready" };
-            barXfer = new ProgressBar { Dock = DockStyle.Right, Width = 220, Style = ProgressBarStyle.Marquee, Visible = false };
+            barXfer = new ProgressBar { Dock = DockStyle.Right, Width = 360, Style = ProgressBarStyle.Continuous, Maximum = 1000, Visible = false };
             statusRow.Controls.Add(lblXfer);    // added first: fills space left after the bar
             statusRow.Controls.Add(barXfer);
             btnDown.Click += delegate { StartPull(); };
@@ -307,18 +312,32 @@ namespace ScrcpyGui
             {
                 var paths = SelectedDevPaths();
                 if (paths.Count == 0) return;
-                // Explorer needs real local paths: pull selection to temp first.
-                string[] tempPaths = PullToTemp(paths);
-                if (tempPaths == null) return;   // aborted/failed - no drag starts
+                var sizes = DevSizesFor(paths);
+                string marker;
+                try { marker = MakeDropMarker(); }
+                catch (Exception ex) { SetStatus("drag failed: " + ex.Message); return; }
+                int gen = ++dropGen;
+                WatchForDrop(Path.GetFileName(marker), paths, sizes);
                 var data = new DataObject();
-                data.SetData("dev-paths", paths);                 // our own local pane
-                data.SetData(DataFormats.FileDrop, tempPaths);    // Windows Explorer
+                data.SetData("dev-paths", paths);                         // our own local pane
+                data.SetData(DataFormats.FileDrop, new string[] { marker });  // Windows Explorer
                 lvDev.DoDragDrop(data, DragDropEffects.Copy);
+                // Explorer copies the marker just after the drop; stop watching
+                // if nothing arrives within 15 s (drop cancelled or on our pane)
+                var tm = new System.Windows.Forms.Timer { Interval = 15000 };
+                tm.Tick += delegate
+                {
+                    tm.Stop();
+                    tm.Dispose();
+                    if (gen == dropGen && dropHandled == 0) StopDropWatch();
+                };
+                tm.Start();
             };
             // device pane accepts both our own local-paths and Explorer FileDrop
             lvDev.DragEnter += delegate (object s, DragEventArgs e)
             {
-                e.Effect = (e.Data.GetDataPresent("local-paths") || e.Data.GetDataPresent(DataFormats.FileDrop))
+                bool own = e.Data.GetDataPresent("dev-paths");
+                e.Effect = !own && (e.Data.GetDataPresent("local-paths") || e.Data.GetDataPresent(DataFormats.FileDrop))
                     ? DragDropEffects.Copy : DragDropEffects.None;
             };
             lvLocal.DragEnter += DragAccept("dev-paths");
@@ -332,7 +351,10 @@ namespace ScrcpyGui
             lvLocal.DragDrop += delegate (object s, DragEventArgs e)
             {
                 var paths = e.Data.GetData("dev-paths") as List<string>;
-                if (paths != null) StartPull(paths);
+                if (paths == null) return;
+                Interlocked.Exchange(ref dropHandled, 1);   // handled here, not by Explorer
+                StopDropWatch();
+                StartPull(paths);
             };
 
             // right-click context menus on both panes
@@ -819,127 +841,357 @@ namespace ScrcpyGui
             t.Start();
         }
 
-        // ------------------------------------------------ drag-out staging
-        // Pull selection into a temp folder so Explorer drag-out has real paths.
-        // Returns the temp paths, or null if anything failed.
-        string[] PullToTemp(List<string> devPaths)
+        // ------------------------------------------------ drag-out to Explorer
+        // Explorer needs a real file at drop time. Pulling before the drag
+        // blocked the window, so the drag carries an empty marker file instead.
+        // Watchers on the local drives see where Explorer copies the marker;
+        // the real pull then runs into that folder in the background.
+        readonly List<FileSystemWatcher> dropWatchers = new List<FileSystemWatcher>();
+        int dropHandled;   // 0 = waiting, 1 = taken (Interlocked)
+        int dropGen;       // drag generation, so an old timeout cannot stop a new drag
+
+        string MakeDropMarker()
         {
             if (tempDir == null)
                 tempDir = Path.Combine(Path.GetTempPath(), "scrcpy-gui-drag");
             Directory.CreateDirectory(tempDir);
-            SetBusy(true, "preparing " + devPaths.Count + " item(s) for drag...");
-            Refresh();   // repaint status before the blocking pull
-            var result = new List<string>();
-            bool ok = true;
-            foreach (string src in devPaths)
+            string name = "scrcpy-drop-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".tmp";
+            string path = Path.Combine(tempDir, name);
+            File.WriteAllBytes(path, new byte[0]);
+            return path;
+        }
+
+        void WatchForDrop(string markerName, List<string> devPaths, Dictionary<string, long> sizes)
+        {
+            StopDropWatch();
+            dropHandled = 0;
+            foreach (var d in DriveInfo.GetDrives())
             {
-                string outp, err;
-                int code = RunAdb("pull \"" + src + "\" \"" + tempDir + "\"", out outp, out err);
-                if (code != 0)
+                try
                 {
-                    SetStatus("pull failed: " + Path.GetFileName(src) + " - " + err.Trim());
-                    ok = false;
-                    break;
+                    if (!d.IsReady) continue;
+                    if (d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) continue;
+                    var w = new FileSystemWatcher(d.RootDirectory.FullName, markerName);
+                    w.IncludeSubdirectories = true;
+                    w.NotifyFilter = NotifyFilters.FileName;
+                    w.InternalBufferSize = 65536;
+                    FileSystemEventHandler h = delegate (object s, FileSystemEventArgs e)
+                    {
+                        if (tempDir != null && e.FullPath.StartsWith(tempDir, StringComparison.OrdinalIgnoreCase)) return;
+                        if (Interlocked.Exchange(ref dropHandled, 1) != 0) return;
+                        string target = Path.GetDirectoryName(e.FullPath);
+                        string marker = e.FullPath;
+                        UI(delegate ()
+                        {
+                            StopDropWatch();
+                            DeleteSoon(marker);
+                            StartPull(devPaths, target, sizes);
+                        });
+                    };
+                    w.Created += h;
+                    w.Renamed += delegate (object s, RenamedEventArgs e) { h(s, e); };
+                    w.EnableRaisingEvents = true;
+                    dropWatchers.Add(w);
                 }
-                result.Add(Path.Combine(tempDir, Path.GetFileName(src.TrimEnd('/'))));
+                catch { }   // an unwatchable drive must not block the others
             }
-            SetBusy(false, ok ? "drag ready - drop on an Explorer window or the local pane" : "");
-            return ok ? result.ToArray() : null;
+        }
+
+        void StopDropWatch()
+        {
+            foreach (var w in dropWatchers)
+            {
+                try { w.EnableRaisingEvents = false; w.Dispose(); }
+                catch { }
+            }
+            dropWatchers.Clear();
+        }
+
+        // Explorer may still hold the marker for a moment after copying it.
+        static void DeleteSoon(string path)
+        {
+            var t = new Thread(delegate ()
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    try
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                        return;
+                    }
+                    catch { Thread.Sleep(250); }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         // ------------------------------------------------ transfers
+        class XferItem
+        {
+            public string Src, Name, DestPath, Error;
+            public bool IsDir;
+            public long Size = -1;          // -1 = not known yet
+            public volatile int State;      // 0 queued, 1 running, 2 done, 3 failed
+        }
+
+        const int ParallelXfers = 3;
+        volatile bool xferBusy, cancelXfer;
+        readonly List<Process> activeProcs = new List<Process>();
+
+        // path -> size from the device listing; -1 marks a folder
+        Dictionary<string, long> DevSizesFor(List<string> paths)
+        {
+            var want = new HashSet<string>(paths);
+            var map = new Dictionary<string, long>();
+            foreach (ListViewItem it in lvDev.Items)
+            {
+                var de = it.Tag as DevEntry;
+                if (de == null || !want.Contains(de.FullPath)) continue;
+                map[de.FullPath] = de.IsDir ? -1 : de.Size;
+            }
+            return map;
+        }
+
         void StartPull() { StartPull(SelectedDevPaths()); }
 
         void StartPull(List<string> devPaths)
         {
-            if (busy || devPaths.Count == 0) return;
-            string dest = txtLocalPath.Text;
-            if (!Directory.Exists(dest)) { SetStatus("Local folder does not exist."); return; }
-            RunXfer("pull", devPaths, dest);
+            StartPull(devPaths, txtLocalPath.Text, DevSizesFor(devPaths));
+        }
+
+        void StartPull(List<string> devPaths, string dest, Dictionary<string, long> sizes)
+        {
+            if (devPaths.Count == 0) return;
+            if (xferBusy) { SetStatus("A transfer is already running."); return; }
+            if (!Directory.Exists(dest)) { SetStatus("Local folder does not exist: " + dest); return; }
+            RunXfer("pull", devPaths, dest, sizes);
         }
 
         void StartPush() { StartPush(SelectedLocalPaths()); }
 
         void StartPush(List<string> localPaths)
         {
-            if (busy || localPaths.Count == 0) return;
-            string destDir = CurDevDir();
-            RunXfer("push", localPaths, destDir);
+            if (localPaths.Count == 0) return;
+            if (xferBusy) { SetStatus("A transfer is already running."); return; }
+            RunXfer("push", localPaths, CurDevDir(), null);
         }
 
-        void RunXfer(string verb, List<string> sources, string dest)
+        void CancelXfer()
         {
-            SetBusy(true, verb + " " + sources.Count + " item(s)");
+            if (!xferBusy) return;
+            cancelXfer = true;
+            lock (activeProcs)
+            {
+                foreach (var p in activeProcs)
+                {
+                    try { if (!p.HasExited) p.Kill(); }
+                    catch { }
+                }
+            }
+            SetStatus("cancelling...");
+        }
+
+        // Up to ParallelXfers adb processes at once. Progress is measured on
+        // the receiving side (bytes actually landed), not parsed from adb.
+        void RunXfer(string verb, List<string> sources, string dest, Dictionary<string, long> sizes)
+        {
+            bool pull = verb == "pull";
+            SetXfer(true);
+            SetStatus(verb + ": measuring " + sources.Count + " item(s)...");
+            var items = new List<XferItem>();
+            foreach (string src in sources)
+            {
+                var it = new XferItem { Src = src, Name = NameOf(src) };
+                it.DestPath = pull ? Path.Combine(dest, it.Name) : dest + "/" + it.Name;
+                long sz;
+                if (sizes != null && sizes.TryGetValue(src, out sz))
+                {
+                    if (sz < 0) it.IsDir = true;
+                    else it.Size = sz;
+                }
+                else if (!pull) it.IsDir = Directory.Exists(src);
+                items.Add(it);
+            }
             var t = new Thread(delegate ()
             {
-                int total = sources.Count;
-                int done = 0, failed = 0;
-                var speeds = new List<string>();
-                foreach (string src in sources)
+                // sizes the listing could not give: folders, and local sources
+                foreach (var it in items)
                 {
-                    string name = NameOf(src);
-                    int idx = done + failed + 1;
-                    BeginInvoke(new Action(delegate
-                    {
-                        SetStatus(verb + " (" + idx + "/" + total + ") " + name + " ...");
-                    }));
-                    string lastSummary = null;
-                    string tail;
-                    int code = RunAdbStream(verb + " \"" + src + "\" \"" + dest + "\"", delegate (string chunk)
-                    {
-                        // live percentage when adb reports it (large files)
-                        var mp = Regex.Match(chunk, @"(\d+)\s?%");
-                        if (mp.Success)
-                        {
-                            BeginInvoke(new Action(delegate
-                            {
-                                if (barXfer.Style != ProgressBarStyle.Continuous)
-                                    barXfer.Style = ProgressBarStyle.Continuous;
-                                int v;
-                                if (int.TryParse(mp.Groups[1].Value, out v))
-                                    barXfer.Value = Math.Min(100, Math.Max(0, v));
-                                SetStatus(verb + " (" + idx + "/" + total + ") " + name
-                                    + " - " + mp.Groups[1].Value + "%");
-                            }));
-                        }
-                        // adb's final summary line holds the average speed
-                        if (chunk.IndexOf("B/s") >= 0) lastSummary = chunk;
-                    }, out tail);
-                    string speedTxt = null;
-                    var ms = Regex.Match(lastSummary ?? "", @"([\d.]+ [KMG]?B/s)");
-                    if (ms.Success) speedTxt = ms.Groups[1].Value;
-                    if (code == 0)
-                    {
-                        done++;
-                        if (speedTxt != null) speeds.Add(name + " " + speedTxt);
-                    }
-                    else
-                    {
-                        failed++;
-                        speeds.Add(name + " FAILED");
-                    }
-                    int d = done, f = failed;
-                    string sp = speedTxt;
-                    BeginInvoke(new Action(delegate
-                    {
-                        SetStatus(verb + " (" + d + "/" + total + ") " + name
-                            + (sp != null ? " - " + sp : (f > 0 ? " - failed" : " - done")));
-                    }));
+                    if (cancelXfer) break;
+                    if (it.Size >= 0) continue;
+                    it.Size = pull ? RemoteSize(it.Src, it.IsDir) : LocalSize(it.Src);
                 }
-                BeginInvoke(new Action(delegate
+                long total = 0;
+                foreach (var it in items) total += Math.Max(0, it.Size);
+
+                var clock = Stopwatch.StartNew();
+                int next = 0;
+                object qlock = new object();
+                var workers = new List<Thread>();
+                int nWorkers = Math.Min(ParallelXfers, items.Count);
+                for (int w = 0; w < nWorkers; w++)
                 {
-                    string detail = speeds.Count > 0 && speeds.Count <= 4
-                        ? " - " + string.Join(", ", speeds) : "";
-                    SetBusy(false, failed == 0
-                        ? verb + " complete: " + done + " item(s)" + detail
-                        : verb + ": " + done + " ok, " + failed + " failed" + detail);
+                    var wt = new Thread(delegate ()
+                    {
+                        while (!cancelXfer)
+                        {
+                            XferItem it;
+                            lock (qlock)
+                            {
+                                if (next >= items.Count) return;
+                                it = items[next++];
+                            }
+                            it.State = 1;
+                            string tail;
+                            int code = RunAdbStream(verb + " \"" + it.Src + "\" \"" + dest + "\"", null, out tail);
+                            if (code == 0) it.State = 2;
+                            else { it.Error = LastLine(tail); it.State = 3; }
+                        }
+                    });
+                    wt.IsBackground = true;
+                    wt.Start();
+                    workers.Add(wt);
+                }
+
+                long lastBytes = 0;
+                double lastT = 0, speed = 0;
+                long doneBytes = 0;
+                int nDone = 0, nFail = 0;
+                while (true)
+                {
+                    bool alive = false;
+                    foreach (var wt in workers) if (wt.IsAlive) alive = true;
+                    doneBytes = 0; nDone = 0; nFail = 0;
+                    var running = new List<string>();
+                    foreach (var it in items)
+                    {
+                        if (it.State == 2) { doneBytes += Math.Max(0, it.Size); nDone++; }
+                        else if (it.State == 3) nFail++;
+                        else if (it.State == 1)
+                        {
+                            long cur = pull ? LocalSize(it.DestPath) : RemoteSize(it.DestPath, it.IsDir);
+                            if (it.Size >= 0 && cur > it.Size) cur = it.Size;
+                            doneBytes += cur;
+                            running.Add(it.Name);
+                        }
+                    }
+                    double now = clock.Elapsed.TotalSeconds;
+                    if (now - lastT >= 0.3)
+                    {
+                        double inst = (doneBytes - lastBytes) / (now - lastT);
+                        speed = speed <= 0 ? inst : speed * 0.6 + inst * 0.4;
+                        lastBytes = doneBytes;
+                        lastT = now;
+                    }
+                    if (!alive) break;
+
+                    int permille = total > 0
+                        ? (int)Math.Min(1000, doneBytes * 1000 / total)
+                        : nDone * 1000 / Math.Max(1, items.Count);
+                    double eta = speed > 1 && total > doneBytes ? (total - doneBytes) / speed : -1;
+                    string msg = verb + " " + (nDone + nFail) + "/" + items.Count
+                        + " | " + string.Join(", ", running.ToArray())
+                        + " | " + FmtSize(doneBytes) + " / " + FmtSize(total)
+                        + " | " + FmtSize((long)Math.Max(0, speed)) + "/s"
+                        + (eta >= 0 ? " | " + FmtTime(eta) + " left" : "");
+                    UI(delegate ()
+                    {
+                        barXfer.Value = Math.Max(0, Math.Min(1000, permille));
+                        SetStatus(msg);
+                    });
+                    Thread.Sleep(400);
+                }
+
+                double secs = Math.Max(0.001, clock.Elapsed.TotalSeconds);
+                string firstErr = null;
+                foreach (var it in items) if (it.State == 3 && firstErr == null) firstErr = it.Name + ": " + it.Error;
+                bool cancelled = cancelXfer;
+                long landed = doneBytes;
+                int okCount = nDone, failCount = nFail;
+                UI(delegate ()
+                {
+                    SetXfer(false);
+                    string avg = FmtSize((long)(landed / secs)) + "/s";
+                    if (cancelled)
+                        SetStatus(verb + " cancelled: " + okCount + " of " + items.Count + " item(s) done");
+                    else if (failCount == 0)
+                        SetStatus(verb + " complete: " + okCount + " item(s), " + FmtSize(landed)
+                            + " in " + FmtTime(secs) + " (" + avg + ")");
+                    else
+                        SetStatus(verb + ": " + okCount + " ok, " + failCount + " failed - " + firstErr);
                     // refresh the receiving pane
-                    if (verb == "pull") NavigateLocal(txtLocalPath.Text, false);
+                    if (pull)
+                    {
+                        if (string.Equals(Path.GetFullPath(dest).TrimEnd('\\'),
+                                Path.GetFullPath(txtLocalPath.Text).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                            NavigateLocal(txtLocalPath.Text, false);
+                    }
                     else NavigateDevice(txtDevPath.Text, false);
-                }));
+                });
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // Bytes of a device file (stat) or folder (du, KB granularity). 0 if absent.
+        long RemoteSize(string path, bool isDir)
+        {
+            try
+            {
+                string outp, err;
+                if (isDir)
+                {
+                    RunAdb("shell du -sk \"" + path.TrimEnd('/') + "/\"", out outp, out err);
+                    var m = Regex.Match(outp, @"^\s*(\d+)");
+                    return m.Success ? long.Parse(m.Groups[1].Value) * 1024 : 0;
+                }
+                RunAdb("shell stat -c %s \"" + path + "\"", out outp, out err);
+                long v;
+                return long.TryParse(outp.Trim(), out v) ? v : 0;
+            }
+            catch { return 0; }
+        }
+
+        // Bytes of a local file or folder tree. 0 if absent.
+        static long LocalSize(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) return new FileInfo(path).Length;
+                if (!Directory.Exists(path)) return 0;
+                long sum = 0;
+                foreach (string f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    try { sum += new FileInfo(f).Length; }
+                    catch { }
+                }
+                return sum;
+            }
+            catch { return 0; }
+        }
+
+        static string LastLine(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "adb error";
+            var lines = s.Trim().Split('\n');
+            return lines[lines.Length - 1].Trim();
+        }
+
+        static string FmtTime(double s)
+        {
+            if (s < 0 || double.IsInfinity(s) || double.IsNaN(s)) return "?";
+            var ts = TimeSpan.FromSeconds(s);
+            if (ts.TotalHours >= 1)
+                return string.Format("{0}:{1:00}:{2:00}", (int)ts.TotalHours, ts.Minutes, ts.Seconds);
+            return string.Format("{0}:{1:00}", ts.Minutes, ts.Seconds);
+        }
+
+        // Marshal to the UI thread; silently dropped once the window is gone.
+        void UI(Action a)
+        {
+            try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); }
+            catch { }
         }
 
         // File or folder name from either a Windows or a device path.
@@ -965,8 +1217,10 @@ namespace ScrcpyGui
             };
             var all = new StringBuilder();
             object sync = new object();
+            if (cancelXfer) { tail = "cancelled"; return -1; }
             using (var p = Process.Start(psi))
             {
+                lock (activeProcs) activeProcs.Add(p);
                 var t1 = new Thread(delegate () { Drain(p.StandardOutput, onChunk, all, sync); });
                 var t2 = new Thread(delegate () { Drain(p.StandardError, onChunk, all, sync); });
                 t1.IsBackground = true;
@@ -976,6 +1230,7 @@ namespace ScrcpyGui
                 p.WaitForExit();
                 t1.Join();
                 t2.Join();
+                lock (activeProcs) activeProcs.Remove(p);
                 tail = all.ToString();
                 return p.ExitCode;
             }
@@ -994,7 +1249,7 @@ namespace ScrcpyGui
                     string s = cur.ToString();
                     cur.Length = 0;
                     lock (sync) { all.AppendLine(s); }
-                    try { onChunk(s); } catch { }
+                    if (onChunk != null) { try { onChunk(s); } catch { } }
                 }
                 else cur.Append(c);
             }
@@ -1002,7 +1257,7 @@ namespace ScrcpyGui
             {
                 string s = cur.ToString();
                 lock (sync) { all.AppendLine(s); }
-                try { onChunk(s); } catch { }
+                if (onChunk != null) { try { onChunk(s); } catch { } }
             }
         }
 
@@ -1028,14 +1283,22 @@ namespace ScrcpyGui
         }
 
         // ------------------------------------------------ status helpers
+        // Listing / mkdir / delete: status text only. Browsing stays usable
+        // while a transfer runs.
         void SetBusy(bool b, string what)
         {
             busy = b;
-            if (b) { barXfer.Style = ProgressBarStyle.Marquee; barXfer.Value = 0; }
+            if (what.Length > 0 && !xferBusy) lblXfer.Text = what;
+        }
+
+        void SetXfer(bool b)
+        {
+            xferBusy = b;
+            if (b) cancelXfer = false;
+            barXfer.Value = 0;
             barXfer.Visible = b;
+            btnCancel.Visible = b;
             btnUp.Enabled = btnDown.Enabled = !b;
-            UseWaitCursor = b;
-            if (what.Length > 0) lblXfer.Text = what;
         }
 
         void SetStatus(string msg) { lblXfer.Text = msg; }

@@ -1,5 +1,5 @@
 // ============================================================
-//  scrcpy GUI v1.1.35 - user interface wrapper for scrcpy
+//  scrcpy GUI v1.1.36 - user interface wrapper for scrcpy
 //    Idea and implementation by Jacques Sabah
 //    GUI suggestion by Sam Trindade
 //    AI generated code. Free and open source - MIT licence.
@@ -46,8 +46,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Jacques Sabah")]
 [assembly: AssemblyProduct("scrcpy GUI")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. MIT licence.")]
-[assembly: AssemblyVersion("1.1.35.0")]
-[assembly: AssemblyFileVersion("1.1.35.0")]
+[assembly: AssemblyVersion("1.1.36.0")]
+[assembly: AssemblyFileVersion("1.1.36.0")]
 
 namespace ScrcpyGui
 {
@@ -93,7 +93,7 @@ namespace ScrcpyGui
     public class MainForm : Form
     {
         // Versioning: 1.0.x, last digit increments on every delivery.
-        const string GuiVersion = "1.1.35";
+        const string GuiVersion = "1.1.36";
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads

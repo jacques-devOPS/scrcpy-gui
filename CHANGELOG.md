@@ -8,6 +8,20 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.36
+
+### Changed
+- File explorer transfers rebuilt for speed and feedback:
+  - Up to three `adb pull` / `adb push` processes run in parallel for multi-item selections.
+  - Real progress bar driven by bytes actually landed on the receiving side, so it moves on every adb version. Status shows the files in flight, transferred / total size, live speed and time left; the final line gives total size, duration and average speed.
+  - **Cancel** button stops all running transfers. Closing the window cancels too.
+- Dragging device items to Windows Explorer starts instantly. The drag carries a small marker file; the GUI detects the folder Explorer drops it in and pulls straight there in the background. The window no longer freezes while a temp copy is made, and no temp copy is made at all.
+- Browsing both panes stays available during a transfer; the wait cursor is gone.
+
+### Fixed
+- Dragging a device selection froze the window for the whole pull ("preparing N item(s) for drag...").
+- Dropping a device item back onto the device pane was accepted.
+
 ## 1.1.35
 
 ### Fixed
