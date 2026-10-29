@@ -34,6 +34,7 @@ namespace ScrcpyGui
         Button btnUp, btnDown, btnDevUp, btnLocalUp, btnRefreshDev;
 
         volatile bool busy = false;
+        string tempDir = null;   // staging area for drag-out to Explorer
 
         // One device entry parsed from `adb shell ls -la` output.
         class DevEntry
@@ -61,6 +62,12 @@ namespace ScrcpyGui
             {
                 NavigateLocal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
                 NavigateDevice("/sdcard/");
+            };
+            FormClosed += delegate
+            {
+                // staging area for Explorer drag-out; best-effort cleanup
+                try { if (tempDir != null && Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
+                catch { }
             };
         }
 
@@ -135,14 +142,28 @@ namespace ScrcpyGui
             lvDev.ItemDrag += delegate (object s, ItemDragEventArgs e)
             {
                 var paths = SelectedDevPaths();
-                if (paths.Count > 0) lvDev.DoDragDrop(new DataObject("dev-paths", paths), DragDropEffects.Copy);
+                if (paths.Count == 0) return;
+                // Explorer needs real local paths: pull selection to temp first.
+                string[] tempPaths = PullToTemp(paths);
+                if (tempPaths == null) return;   // aborted/failed - no drag starts
+                var data = new DataObject();
+                data.SetData("dev-paths", paths);                 // our own local pane
+                data.SetData(DataFormats.FileDrop, tempPaths);    // Windows Explorer
+                lvDev.DoDragDrop(data, DragDropEffects.Copy);
             };
-            lvDev.DragEnter += DragAccept("local-paths");
+            // device pane accepts both our own local-paths and Explorer FileDrop
+            lvDev.DragEnter += delegate (object s, DragEventArgs e)
+            {
+                e.Effect = (e.Data.GetDataPresent("local-paths") || e.Data.GetDataPresent(DataFormats.FileDrop))
+                    ? DragDropEffects.Copy : DragDropEffects.None;
+            };
             lvLocal.DragEnter += DragAccept("dev-paths");
             lvDev.DragDrop += delegate (object s, DragEventArgs e)
             {
                 var paths = e.Data.GetData("local-paths") as List<string>;
-                if (paths != null) StartPush(paths);
+                if (paths != null) { StartPush(paths); return; }
+                var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (dropped != null && dropped.Length > 0) StartPush(new List<string>(dropped));
             };
             lvLocal.DragDrop += delegate (object s, DragEventArgs e)
             {
@@ -357,6 +378,33 @@ namespace ScrcpyGui
                 return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             });
             return list;
+        }
+
+        // Pull selection into a temp folder so Explorer drag-out has real paths.
+        // Returns the temp paths, or null if anything failed.
+        string[] PullToTemp(List<string> devPaths)
+        {
+            if (tempDir == null)
+                tempDir = Path.Combine(Path.GetTempPath(), "scrcpy-gui-drag");
+            Directory.CreateDirectory(tempDir);
+            SetBusy(true, "preparing " + devPaths.Count + " item(s) for drag...");
+            Refresh();   // repaint status before the blocking pull
+            var result = new List<string>();
+            bool ok = true;
+            foreach (string src in devPaths)
+            {
+                string outp, err;
+                int code = RunAdb("pull \"" + src + "\" \"" + tempDir + "\"", out outp, out err);
+                if (code != 0)
+                {
+                    SetStatus("pull failed: " + Path.GetFileName(src) + " - " + err.Trim());
+                    ok = false;
+                    break;
+                }
+                result.Add(Path.Combine(tempDir, Path.GetFileName(src.TrimEnd('/'))));
+            }
+            SetBusy(false, ok ? "drag ready - drop on an Explorer window or the local pane" : "");
+            return ok ? result.ToArray() : null;
         }
 
         // ------------------------------------------------ transfers
