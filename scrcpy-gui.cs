@@ -1,5 +1,5 @@
 // ============================================================
-//  scrcpy GUI v1.1.33 - user interface wrapper for scrcpy
+//  scrcpy GUI v1.1.34 - user interface wrapper for scrcpy
 //    Idea and implementation by Jacques Sabah
 //    GUI suggestion by Sam Trindade
 //    AI generated code. Free and open source - MIT licence.
@@ -46,8 +46,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Jacques Sabah")]
 [assembly: AssemblyProduct("scrcpy GUI")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Jacques Sabah. MIT licence.")]
-[assembly: AssemblyVersion("1.1.33.0")]
-[assembly: AssemblyFileVersion("1.1.33.0")]
+[assembly: AssemblyVersion("1.1.34.0")]
+[assembly: AssemblyFileVersion("1.1.34.0")]
 
 namespace ScrcpyGui
 {
@@ -93,7 +93,7 @@ namespace ScrcpyGui
     public class MainForm : Form
     {
         // Versioning: 1.0.x, last digit increments on every delivery.
-        const string GuiVersion = "1.1.33";
+        const string GuiVersion = "1.1.34";
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
@@ -1724,17 +1724,42 @@ namespace ScrcpyGui
             return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim();
         }
 
-        // Open the two-pane ADB file browser for the selected device row.
+        // Open the two-pane ADB file browser for the selected device row,
+        // or for the selected bookmark (address:5555, connecting first).
         void OnOpenFiles(object sender, EventArgs e)
         {
-            if (lvDevices.SelectedItems.Count == 0)
+            string serial = null, label = null;
+            if (lvDevices.SelectedItems.Count > 0)
             {
-                AppendOutput("Select a device row first.\r\n");
+                serial = lvDevices.SelectedItems[0].SubItems[1].Text;
+                string ip = lvDevices.SelectedItems[0].SubItems[3].Text;
+                label = LabelForDevice(serial, ip);
+            }
+            else if (lvBookmarks.SelectedItems.Count > 0)
+            {
+                label = lvBookmarks.SelectedItems[0].SubItems[0].Text;
+                string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
+                serial = ip + ":" + Port;
+                // best-effort connect so the first listing succeeds right away
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = adbPath, Arguments = "connect " + serial,
+                        UseShellExecute = false, CreateNoWindow = true,
+                        RedirectStandardOutput = true
+                    };
+                    var p = Process.Start(psi);
+                    p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(5000);
+                }
+                catch { }
+            }
+            else
+            {
+                AppendOutput("Select a device or bookmark row first.\r\n");
                 return;
             }
-            string serial = lvDevices.SelectedItems[0].SubItems[1].Text;
-            string ip = lvDevices.SelectedItems[0].SubItems[3].Text;
-            string label = LabelForDevice(serial, ip);
             var f = new FileExplorerForm(adbPath, serial, label);
             f.Show(this);
         }

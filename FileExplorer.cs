@@ -13,6 +13,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -871,25 +872,67 @@ namespace ScrcpyGui
             SetBusy(true, verb + " " + sources.Count + " item(s)");
             var t = new Thread(delegate ()
             {
-                var log = new StringBuilder();
+                int total = sources.Count;
                 int done = 0, failed = 0;
+                var speeds = new List<string>();
                 foreach (string src in sources)
                 {
-                    string outp, err;
-                    int code = RunAdb(verb + " \"" + src + "\" \"" + dest + "\"", out outp, out err);
-                    if (code == 0) done++;
-                    else { failed++; log.AppendLine(Path.GetFileName(src) + ": " + err.Trim()); }
-                    int d = done, f = failed;
+                    string name = NameOf(src);
+                    int idx = done + failed + 1;
                     BeginInvoke(new Action(delegate
                     {
-                        SetStatus(string.Format("{0}: {1} done, {2} failed", verb, d, f));
+                        SetStatus(verb + " (" + idx + "/" + total + ") " + name + " ...");
+                    }));
+                    string lastSummary = null;
+                    string tail;
+                    int code = RunAdbStream(verb + " \"" + src + "\" \"" + dest + "\"", delegate (string chunk)
+                    {
+                        // live percentage when adb reports it (large files)
+                        var mp = Regex.Match(chunk, @"(\d+)\s?%");
+                        if (mp.Success)
+                        {
+                            BeginInvoke(new Action(delegate
+                            {
+                                if (barXfer.Style != ProgressBarStyle.Continuous)
+                                    barXfer.Style = ProgressBarStyle.Continuous;
+                                int v;
+                                if (int.TryParse(mp.Groups[1].Value, out v))
+                                    barXfer.Value = Math.Min(100, Math.Max(0, v));
+                                SetStatus(verb + " (" + idx + "/" + total + ") " + name
+                                    + " - " + mp.Groups[1].Value + "%");
+                            }));
+                        }
+                        // adb's final summary line holds the average speed
+                        if (chunk.IndexOf("B/s") >= 0) lastSummary = chunk;
+                    }, out tail);
+                    string speedTxt = null;
+                    var ms = Regex.Match(lastSummary ?? "", @"([\d.]+ [KMG]?B/s)");
+                    if (ms.Success) speedTxt = ms.Groups[1].Value;
+                    if (code == 0)
+                    {
+                        done++;
+                        if (speedTxt != null) speeds.Add(name + " " + speedTxt);
+                    }
+                    else
+                    {
+                        failed++;
+                        speeds.Add(name + " FAILED");
+                    }
+                    int d = done, f = failed;
+                    string sp = speedTxt;
+                    BeginInvoke(new Action(delegate
+                    {
+                        SetStatus(verb + " (" + d + "/" + total + ") " + name
+                            + (sp != null ? " - " + sp : (f > 0 ? " - failed" : " - done")));
                     }));
                 }
                 BeginInvoke(new Action(delegate
                 {
+                    string detail = speeds.Count > 0 && speeds.Count <= 4
+                        ? " - " + string.Join(", ", speeds) : "";
                     SetBusy(false, failed == 0
-                        ? string.Format("{0} complete: {1} item(s)", verb, done)
-                        : string.Format("{0}: {1} ok, {2} failed - {3}", verb, done, failed, log));
+                        ? verb + " complete: " + done + " item(s)" + detail
+                        : verb + ": " + done + " ok, " + failed + " failed" + detail);
                     // refresh the receiving pane
                     if (verb == "pull") NavigateLocal(txtLocalPath.Text, false);
                     else NavigateDevice(txtDevPath.Text, false);
@@ -897,6 +940,70 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // File or folder name from either a Windows or a device path.
+        static string NameOf(string path)
+        {
+            string p = path.TrimEnd('/', '\\');
+            int i = p.LastIndexOfAny(new char[] { '/', '\\' });
+            return i >= 0 ? p.Substring(i + 1) : p;
+        }
+
+        // Run adb, reporting every output chunk live. adb writes progress as
+        // carriage-return updates during big transfers, so split on \r and \n.
+        int RunAdbStream(string args, Action<string> onChunk, out string tail)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = adbPath,
+                Arguments = "-s \"" + serial + "\" " + args,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            var all = new StringBuilder();
+            object sync = new object();
+            using (var p = Process.Start(psi))
+            {
+                var t1 = new Thread(delegate { Drain(p.StandardOutput, onChunk, all, sync); });
+                var t2 = new Thread(delegate { Drain(p.StandardError, onChunk, all, sync); });
+                t1.IsBackground = true;
+                t2.IsBackground = true;
+                t1.Start();
+                t2.Start();
+                p.WaitForExit();
+                t1.Join();
+                t2.Join();
+                tail = all.ToString();
+                return p.ExitCode;
+            }
+        }
+
+        static void Drain(StreamReader r, Action<string> onChunk, StringBuilder all, object sync)
+        {
+            var cur = new StringBuilder();
+            int ch;
+            while ((ch = r.Read()) >= 0)
+            {
+                char c = (char)ch;
+                if (c == '\r' || c == '\n')
+                {
+                    if (cur.Length == 0) continue;
+                    string s = cur.ToString();
+                    cur.Length = 0;
+                    lock (sync) { all.AppendLine(s); }
+                    try { onChunk(s); } catch { }
+                }
+                else cur.Append(c);
+            }
+            if (cur.Length > 0)
+            {
+                string s = cur.ToString();
+                lock (sync) { all.AppendLine(s); }
+                try { onChunk(s); } catch { }
+            }
         }
 
         // ------------------------------------------------ adb plumbing
@@ -924,6 +1031,7 @@ namespace ScrcpyGui
         void SetBusy(bool b, string what)
         {
             busy = b;
+            if (b) { barXfer.Style = ProgressBarStyle.Marquee; barXfer.Value = 0; }
             barXfer.Visible = b;
             btnUp.Enabled = btnDown.Enabled = !b;
             UseWaitCursor = b;

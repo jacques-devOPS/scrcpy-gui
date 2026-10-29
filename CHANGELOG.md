@@ -8,6 +8,15 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.34
+
+### Added
+- File explorer shows live transfer progress: the name of the file being pushed or pulled, percentage during large transfers, and the average speed from adb's summary line. The progress bar becomes determinate when a percentage is available; the final status lists per-file speeds.
+- **Files** works on a selected bookmark row as well as a device row. The GUI runs `adb connect` on the bookmark's address first so the initial listing succeeds immediately.
+
+### Fixed
+- **Files** refused with "Select a device row first." when a bookmark row was selected instead of a device row.
+
 ## 1.1.33
 
 ### Added
