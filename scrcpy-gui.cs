@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.41";
+        public const string GuiVersion = "1.1.42";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -135,7 +135,7 @@ namespace ScrcpyGui
 
         ListView lvDevices, lvBookmarks, lvSessions;
         TextBox txtOutput;
-        Button btnRefresh, btnMirror, btnVd, btnKillSel, btnKillDev, btnKillAll, btnBookmarkDev, btnSaveGeom, btnFiles;
+        Button btnRefresh, btnMirror, btnVd, btnKillSel, btnKillDev, btnKillAll, btnBookmarkDev, btnSaveGeom;
         Button btnConnectAll, btnBmDex, btnBmAdd;
         System.Windows.Forms.Timer saveFlashTimer;
         TextBox bmEditBox;
@@ -325,10 +325,8 @@ namespace ScrcpyGui
             gbOut.Controls.Add(txtOutput);
             var conStrip = new Panel { Dock = DockStyle.Bottom, Height = 30 };
             var btnClearCon = new Button { Text = "Clear", AutoSize = true, Dock = DockStyle.Left };
-            btnFiles = new Button { Text = "Files", AutoSize = true, Dock = DockStyle.Right };
             btnClearCon.Click += delegate { txtOutput.Clear(); };
             conStrip.Controls.Add(btnClearCon);
-            conStrip.Controls.Add(btnFiles);
             gbOut.Controls.Add(conStrip);
 
 
@@ -496,7 +494,6 @@ namespace ScrcpyGui
             btnMirror.Click += delegate { LaunchSelected("Mirror"); };
             btnVd.Click += delegate { LaunchSelected("VD"); };
             btnBookmarkDev.Click += OnBookmarkDevice;
-            btnFiles.Click += OnOpenFiles;
             btnSaveGeom.Click += delegate { SaveAllGeometry(); };
             btnKillSel.Click += OnKillSelectedSession;
             btnKillDev.Click += OnKillDevice;
@@ -1739,7 +1736,6 @@ namespace ScrcpyGui
 
         // Open the two-pane ADB file browser for the selected device row,
         // or for the selected bookmark (address:5555, connecting first).
-        void OnOpenFiles(object sender, EventArgs e) { OpenFiles(false); }
 
         void OpenFiles(bool fromBookmarks)
         {

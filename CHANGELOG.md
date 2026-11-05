@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.42
+
+### Removed
+- The **Files** button in the Console strip. The file explorer is still available from a bookmark's right-click menu; the strip keeps only **Clear** again.
+
 ## 1.1.41
 
 ### Added
