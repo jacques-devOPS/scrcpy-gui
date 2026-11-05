@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.42";
+        public const string GuiVersion = "1.1.43";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -214,8 +214,7 @@ namespace ScrcpyGui
 #else
             baseDir = AppDomain.CurrentDomain.BaseDirectory;
 #endif
-            adbPath = Path.Combine(baseDir, "adb.exe");
-            scrcpyPath = Path.Combine(baseDir, "scrcpy.exe");
+            ResolveToolPaths();
             Text = "scrcpy Manager GUI v" + AppVersion.GuiVersion;
             Height = DefaultHeight;   // console starts collapsed
             StartPosition = FormStartPosition.CenterScreen;
@@ -610,6 +609,85 @@ namespace ScrcpyGui
             }
         }
 
+
+        // ==================================================== Platform / tool paths
+        bool IsWindows()
+        {
+            PlatformID p = Environment.OSVersion.Platform;
+            return p == PlatformID.Win32NT || p == PlatformID.Win32Windows || p == PlatformID.Win32S || p == PlatformID.WinCE;
+        }
+
+        string FindOnPath(string name)
+        {
+            string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (string dirRaw in path.Split(Path.PathSeparator))
+            {
+                string dir = dirRaw.Trim();
+                if (dir.Length == 0) continue;
+                try
+                {
+                    string f = Path.Combine(dir, name);
+                    if (File.Exists(f)) return f;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        string ResolveTool(string unixName, string winName)
+        {
+            bool win = IsWindows();
+            string primary = Path.Combine(baseDir, win ? winName : unixName);
+            if (File.Exists(primary)) return primary;
+            string alternate = Path.Combine(baseDir, win ? unixName : winName);
+            if (File.Exists(alternate)) return alternate;
+            string found = FindOnPath(win ? winName : unixName);
+            if (found != null) return found;
+            if (!win)
+            {
+                found = FindOnPath(winName);
+                if (found != null) return found;
+            }
+            return primary;
+        }
+
+        void ResolveToolPaths()
+        {
+            adbPath = ResolveTool("adb", "adb.exe");
+            scrcpyPath = ResolveTool("scrcpy", "scrcpy.exe");
+        }
+
+        string ToolNamesText()
+        {
+            return IsWindows() ? "scrcpy.exe and adb.exe" : "scrcpy and adb";
+        }
+
+        bool CanAutoDownloadDeps()
+        {
+            return IsWindows();
+        }
+
+        string ManualInstallText()
+        {
+            if (IsWindows())
+            {
+#if PROFILE_BUILD
+                string step3 = "3. Copy the contents of the extracted folder into\r\n    " + baseDir + "\r\n";
+#else
+                string step3 = "3. Put scrcpy-gui.exe inside that folder, beside scrcpy.exe and adb.exe\r\n";
+#endif
+                return "To run scrcpy GUI with your own copy:\r\n\r\n" +
+                    "1. Download scrcpy from github.com/Genymobile/scrcpy/releases\r\n" +
+                    "2. Extract the archive\r\n" +
+                    step3 +
+                    "4. Start scrcpy-gui.exe again";
+            }
+            return "Linux auto-download is not used. Install native tools with your package manager, then restart.\r\n\r\n" +
+                "Debian/Ubuntu example:\r\n" +
+                "sudo apt install scrcpy adb\r\n\r\n" +
+                "The GUI also accepts scrcpy and adb placed beside scrcpy-gui.exe.";
+        }
+
         // ==================================================== Startup
         void OnFormLoad(object sender, EventArgs e)
         {
@@ -627,6 +705,18 @@ namespace ScrcpyGui
                 ProgressForm pf = null;
                 if (need)
                 {
+                    if (!CanAutoDownloadDeps())
+                    {
+                        BeginInvoke(new Action(delegate ()
+                        {
+                            SetBusy(false, "");
+                            MessageBox.Show(ToolNamesText() + " were not found.\r\n\r\n" + ManualInstallText() +
+                                "\r\n\r\nThe application will now close.",
+                                "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            Close();
+                        }));
+                        return;
+                    }
                     // Never fetch binaries onto someone's PC silently - ask first.
                     bool consent = false;
                     var asked = new ManualResetEvent(false);
@@ -645,17 +735,9 @@ namespace ScrcpyGui
                         BeginInvoke(new Action(delegate ()
                         {
                             SetBusy(false, "");
-#if PROFILE_BUILD
-                            string step3 = "3. Copy the contents of the extracted folder into\r\n    " + baseDir + "\r\n";
-#else
-                            string step3 = "3. Put scrcpy-gui.exe inside that folder, beside scrcpy.exe and adb.exe\r\n";
-#endif
                             MessageBox.Show(
-                                "No download was performed.\r\n\r\nTo run scrcpy GUI with your own copy:\r\n\r\n" +
-                                "1. Download scrcpy from github.com/Genymobile/scrcpy/releases\r\n" +
-                                "2. Extract the archive\r\n" +
-                                step3 +
-                                "4. Start scrcpy-gui.exe again\r\n\r\nThe application will now close.",
+                                "No download was performed.\r\n\r\n" + ManualInstallText() +
+                                "\r\n\r\nThe application will now close.",
                                 "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             Close();
                         }));
@@ -712,6 +794,7 @@ namespace ScrcpyGui
         // ==================================================== Dependency bootstrap
         bool DepsNeeded()
         {
+            ResolveToolPaths();
             if (!File.Exists(scrcpyPath) || !File.Exists(adbPath)) return true;
             string v = RunTool(scrcpyPath, "--version", 8000);
             return v == null || v.Trim().Length == 0;
@@ -729,6 +812,11 @@ namespace ScrcpyGui
         // turning an update into a downgrade.
         bool DownloadDeps(Action<string, int> progress, out string log, string knownTag)
         {
+            if (!CanAutoDownloadDeps())
+            {
+                log = ManualInstallText().Replace("\n", "\r\n");
+                return false;
+            }
             var sb = new StringBuilder();
             sb.AppendLine(knownTag != null
                 ? "Updating scrcpy to " + knownTag + "..."
@@ -797,8 +885,9 @@ namespace ScrcpyGui
                 log = sb.ToString().Replace("\n", "\r\n");
                 return false;
             }
+            ResolveToolPaths();
             bool okNow = File.Exists(scrcpyPath) && File.Exists(adbPath);
-            sb.AppendLine(okNow ? "Install complete: " + ver : "Install failed - scrcpy.exe/adb.exe still missing.");
+            sb.AppendLine(okNow ? "Install complete: " + ver : "Install failed - " + ToolNamesText() + " still missing.");
             progress(okNow ? "Install complete." : "Install failed.", 100);
             log = sb.ToString().Replace("\n", "\r\n");
             return okNow;
@@ -838,6 +927,13 @@ namespace ScrcpyGui
         // automatic: monthly, silent unless there is something to offer.
         void CheckForUpdate(bool manual)
         {
+            if (!CanAutoDownloadDeps())
+            {
+                if (manual)
+                    MessageBox.Show("On Linux, update scrcpy and adb with your package manager.",
+                        "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (!depsReady)
             {
                 if (manual) MessageBox.Show("scrcpy is not installed yet.", "scrcpy GUI");

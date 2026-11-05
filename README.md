@@ -1,6 +1,6 @@
-# scrcpy GUI v1.1.42
+# scrcpy GUI v1.1.43
 
-A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows without touching a command line.
+A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 
 Created by **Jacques Sabah**, with interface design input from **Sam Trindade**. The code is LLM-generated — see [AI-generated code](#ai-generated-code). Free and open source under the [MIT licence](LICENSE).
 
@@ -15,19 +15,19 @@ Created by **Jacques Sabah**, with interface design input from **Sam Trindade**.
 - **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with **Files** in a bookmark's right-click menu.
 - **Window geometry** — "Save layout" in the main window records the position and size of every open mirror at once, and restores them on the next launch.
 - **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding).
-- **scrcpy updates** — monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open.
+- **scrcpy updates** — on Windows, monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open. On Linux, use your package manager for scrcpy/adb updates.
 - **Portable files** — `bookmarks.txt` and `pref.ini` are plain text, shared with the command-line tooling and Windows Dashboard if you keep them.
-- **Minimal footprint** — standalone .exe, no installer, no runtime dependencies beyond .NET Framework 4.5+ (built-in on Win10/11).
+- **Minimal footprint** — standalone .exe, no installer. Windows uses .NET Framework 4.5+ (built-in on Win10/11); Linux uses Mono.
 
 ## Build
 
 Requirements:
-- Windows 10 or 11
-- .NET Framework 4.5+ (in-box)
+- Windows 10 or 11 with .NET Framework 4.5+ (in-box), or Linux with Mono (`mono-devel` to build, `mono-runtime` to run)
+- `scrcpy` and `adb` available. Windows can auto-download them; Linux expects native `scrcpy` / `adb` in `PATH` or beside the GUI.
 
 Steps:
-1. Save `scrcpy-gui.cs`, `build-gui.bat`, `scrcpy-gui.ico` in the same folder.
-2. Double-click `build-gui.bat`. It produces two executables from the same source.
+1. Save `scrcpy-gui.cs`, `FileExplorer.cs`, `build-gui.bat`, `build-gui.sh`, `scrcpy-gui.ico` in the same folder.
+2. On Windows, double-click `build-gui.bat`. On Linux, run `./build-gui.sh`. Both produce two executables from the same source.
 3. Run the one that suits how you want to use it:
 
 | Build | Data and scrcpy live in | Use when |
@@ -37,9 +37,9 @@ Steps:
 
 The console shows the active data folder on the second line at startup.
 
-On first run, if `scrcpy.exe` and `adb.exe` are not found in the data folder, the app asks for permission before downloading anything. Decline and it tells you how to supply your own copy — nothing is fetched without consent.
+On first run, Windows looks for `scrcpy.exe` and `adb.exe` in the data folder, then in `PATH`; if missing, it asks before downloading anything. Linux looks for native `scrcpy` and `adb` beside the GUI or in `PATH`; install them with your package manager, for example `sudo apt install scrcpy adb`.
 
-**Updates.** Once a month the app compares the installed scrcpy against the latest official release, and offers the update if a newer one exists — again only with your consent. **Check for scrcpy updates** in Settings runs the same check on demand. Updates are refused while any mirror window is open, since Windows locks a running scrcpy.
+**Updates.** On Windows, once a month the app compares the installed scrcpy against the latest official release, and offers the update if a newer one exists — again only with your consent. **Check for scrcpy updates** in Settings runs the same check on demand. Updates are refused while any mirror window is open, since Windows locks a running scrcpy. On Linux, update scrcpy and adb with the system package manager.
 
 ## Installer (MSI)
 

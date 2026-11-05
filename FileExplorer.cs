@@ -46,18 +46,30 @@ namespace ScrcpyGui
         const uint ATTR_DIR = 0x00000010;
         const uint ATTR_FILE = 0x00000080;
 
+        static bool IsWindows()
+        {
+            PlatformID p = Environment.OSVersion.Platform;
+            return p == PlatformID.Win32NT || p == PlatformID.Win32Windows || p == PlatformID.Win32S || p == PlatformID.WinCE;
+        }
+
         // USEFILEATTRIBUTES: the path is not touched on disk, so "file.zip"
         // returns the real .zip icon without that file existing.
         public static Icon Get(string path, bool isDir, out string typeName)
         {
-            var sh = new SHFILEINFO();
-            SHGetFileInfo(path, isDir ? ATTR_DIR : ATTR_FILE, ref sh,
-                (uint)Marshal.SizeOf(sh), SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
-            typeName = sh.szTypeName;
-            if (sh.hIcon == IntPtr.Zero) return null;
-            Icon ic = (Icon)Icon.FromHandle(sh.hIcon).Clone();
-            DestroyIcon(sh.hIcon);
-            return ic;
+            typeName = "";
+            if (!IsWindows()) return null;
+            try
+            {
+                var sh = new SHFILEINFO();
+                SHGetFileInfo(path, isDir ? ATTR_DIR : ATTR_FILE, ref sh,
+                    (uint)Marshal.SizeOf(sh), SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
+                typeName = sh.szTypeName;
+                if (sh.hIcon == IntPtr.Zero) return null;
+                Icon ic = (Icon)Icon.FromHandle(sh.hIcon).Clone();
+                DestroyIcon(sh.hIcon);
+                return ic;
+            }
+            catch { typeName = ""; return null; }
         }
     }
 

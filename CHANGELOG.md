@@ -8,6 +8,15 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.43
+
+### Added
+- Linux runtime preparation: the GUI now resolves native `scrcpy` and `adb` names (beside the GUI or in `PATH`) instead of requiring `.exe` files. Windows still prefers `scrcpy.exe` and `adb.exe`.
+
+### Changed
+- Dependency download and self-update remain Windows-only. On Linux, missing tools now show package-manager instructions instead of trying to download the Windows zip.
+- File explorer icon loading now falls back to generic icons on non-Windows systems instead of calling Windows shell APIs.
+
 ## 1.1.42
 
 ### Removed
