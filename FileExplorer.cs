@@ -1451,7 +1451,7 @@ namespace ScrcpyGui
         static string LastLine(string s)
         {
             if (string.IsNullOrEmpty(s)) return "adb error";
-            var lines = s.Trim().Split('\n');
+            var lines = s.Trim().Split(new char[] { '\n' });
             return lines[lines.Length - 1].Trim();
         }
 

@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.47
+
+### Fixed
+- Windows .NET Framework startup crash from Mono-built executables by using the .NET 4.x-safe `string.Split(char[])` overload everywhere.
+
 ## 1.1.46
 
 ### Added

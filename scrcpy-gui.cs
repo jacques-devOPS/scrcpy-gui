@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.46";
+        public const string GuiVersion = "1.1.47";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -630,7 +630,7 @@ namespace ScrcpyGui
         string FindOnPath(string name)
         {
             string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-            foreach (string dirRaw in path.Split(Path.PathSeparator))
+            foreach (string dirRaw in path.Split(new char[] { Path.PathSeparator }))
             {
                 string dir = dirRaw.Trim();
                 if (dir.Length == 0) continue;
@@ -929,7 +929,7 @@ namespace ScrcpyGui
         {
             string v = RunTool(scrcpyPath, "--version", 8000);
             if (v == null) return null;
-            string[] parts = v.Trim().Split('\n')[0].Trim().Split(' ');
+            string[] parts = v.Trim().Split(new char[] { '\n' })[0].Trim().Split(new char[] { ' ' });
             return parts.Length >= 2 ? ParseVer(parts[1]) : null;
         }
 
@@ -1141,7 +1141,7 @@ namespace ScrcpyGui
         void ListDevices(List<string[]> usb, List<string[]> wifi)
         {
             string outp = Adb("devices") ?? "";
-            foreach (string raw in outp.Split('\n'))
+            foreach (string raw in outp.Split(new char[] { '\n' }))
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith("List of devices")) continue;
@@ -1153,7 +1153,7 @@ namespace ScrcpyGui
                     // serial is read from the device - in the same shell call
                     // as the model, so it costs no extra round trip.
                     string props = Adb("-s " + tok[0] + " shell \"getprop ro.product.model; getprop ro.serialno\"") ?? "";
-                    string[] pl = props.Replace("\r", "").Split('\n');
+                    string[] pl = props.Replace("\r", "").Split(new char[] { '\n' });
                     string wm = pl.Length > 0 ? pl[0].Trim() : "";
                     string ws = pl.Length > 1 ? pl[1].Trim() : "";
                     wifi.Add(new string[] { tok[0], wm.Length > 0 ? wm : "unknown", ws });
@@ -1263,7 +1263,7 @@ namespace ScrcpyGui
                     if (log != null) log.AppendLine("TCP mode off - USB " + u[0] + " matches " + ip + ", promoting through the cable...");
                     string msg;
                     string got = Promote(u[0], out msg);
-                    if (log != null) log.AppendLine(msg.Split('\n')[0]);
+                    if (log != null) log.AppendLine(msg.Split(new char[] { '\n' })[0]);
                     return got != null ? 0 : 4;
                 }
             }
@@ -1280,13 +1280,13 @@ namespace ScrcpyGui
             {
                 string outp = Adb(tries[t]) ?? "";
                 string any = null;
-                foreach (string raw in outp.Split('\n'))
+                foreach (string raw in outp.Split(new char[] { '\n' }))
                 {
                     string line = raw.Trim();
                     if (!line.StartsWith("inet ") || line.StartsWith("inet6")) continue;
                     string[] tok = line.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                     if (tok.Length < 2) continue;
-                    string ip = tok[1].Split('/')[0];
+                    string ip = tok[1].Split(new char[] { '/' })[0];
                     if (line.Contains("scope global")) return ip;
                     if (any == null) any = ip;
                 }
@@ -1497,7 +1497,7 @@ namespace ScrcpyGui
             if (!File.Exists(path)) return list;
             foreach (string raw in File.ReadAllLines(path))
             {
-                string[] p = raw.Trim().Split('|');
+                string[] p = raw.Trim().Split(new char[] { '|' });
                 if (p.Length >= 2 && p[0].Length > 0 && p[1].Length > 0)
                     list.Add(new string[] { p[0], p[1],
                                             p.Length >= 3 ? p[2] : "",
@@ -1540,7 +1540,7 @@ namespace ScrcpyGui
         bool IpValid(string ip)
         {
             if (string.IsNullOrEmpty(ip)) return false;
-            string[] p = ip.Trim().Split('.');
+            string[] p = ip.Trim().Split(new char[] { '.' });
             if (p.Length != 4) return false;
             foreach (string part in p)
             {
@@ -1561,11 +1561,11 @@ namespace ScrcpyGui
             var list = BmLoad();
             foreach (var e in list)
                 if (string.Equals(e[0], name, StringComparison.OrdinalIgnoreCase)) return "FAILED-EXISTS " + name;
-            list.Add(new string[] { name, ip.Split(':')[0],
+            list.Add(new string[] { name, ip.Split(new char[] { ':' })[0],
                                     model == "unknown" ? "" : (model ?? ""),
                                     serial ?? "" });
             BmSave(list);
-            return "ADDED " + name + " " + ip.Split(':')[0];
+            return "ADDED " + name + " " + ip.Split(new char[] { ':' })[0];
         }
 
         string BmLabelForIp(string ip)
@@ -1588,7 +1588,7 @@ namespace ScrcpyGui
                 string byIp = BmLabelForIp(ip);
                 if (byIp != ip) return byIp;
             }
-            return serial.Contains(":") ? BmLabelForIp(serial.Split(':')[0]) : serial;
+            return serial.Contains(":") ? BmLabelForIp(serial.Split(new char[] { ':' })[0]) : serial;
         }
 
         // A bookmarked device keeps its name even after its IP changes, as
@@ -1608,7 +1608,7 @@ namespace ScrcpyGui
         string GeomKey(string label)
         {
             if (string.IsNullOrEmpty(label)) return label;
-            string bare = label.Split(':')[0];
+            string bare = label.Split(new char[] { ':' })[0];
             foreach (var b in BmLoad())
             {
                 bool hit = string.Equals(b[0], label, StringComparison.OrdinalIgnoreCase)
@@ -1715,7 +1715,7 @@ namespace ScrcpyGui
                     foreach (var u in usb)
                         if (u[2].Length > 0 && u[2] == b[1]) { liveModel = u[1]; liveSerial = u[0]; }
                     foreach (var w in wifi)
-                        if (w[0].Split(':')[0] == b[1])
+                        if (w[0].Split(new char[] { ':' })[0] == b[1])
                         {
                             liveModel = w[1];
                             if (w.Length > 2 && w[2].Length > 0) liveSerial = w[2];
@@ -1735,7 +1735,7 @@ namespace ScrcpyGui
                 var usbOk = new List<bool>();
                 foreach (var u in usb) usbOk.Add(u[2].Length > 0 && (SameSubnet(u[2]) || Reachable(u[2])));
                 var wifiOk = new List<bool>();
-                foreach (var w in wifi) wifiOk.Add(SameSubnet(w[0].Split(':')[0]) || Reachable(w[0].Split(':')[0]));
+                foreach (var w in wifi) wifiOk.Add(SameSubnet(w[0].Split(new char[] { ':' })[0]) || Reachable(w[0].Split(new char[] { ':' })[0]));
                 BeginInvoke(new Action(delegate ()
                 {
                     // Layout moves run here, on the UI thread, where the
@@ -1765,7 +1765,7 @@ namespace ScrcpyGui
                     for (int i = 0; i < wifi.Count; i++)
                     {
                         string cmt = wifiOk[i] ? "wireless ready" : "PC cannot reach this IP";
-                        var it = new ListViewItem(new string[] { "WIFI", wifi[i][0], wifi[i][1], wifi[i][0].Split(':')[0], cmt });
+                        var it = new ListViewItem(new string[] { "WIFI", wifi[i][0], wifi[i][1], wifi[i][0].Split(new char[] { ':' })[0], cmt });
                         it.UseItemStyleForSubItems = false;
                         Color c = wifiOk[i] ? Color.Green : Color.Firebrick;
                         it.SubItems[3].ForeColor = c;
@@ -1825,7 +1825,7 @@ namespace ScrcpyGui
         {
             string bmIp = b.Length > 1 ? b[1] : "";
             string bmSerial = b.Length > 3 ? b[3] : "";
-            string wifiIp = w[0].Split(':')[0];
+            string wifiIp = w[0].Split(new char[] { ':' })[0];
             string hwSerial = w.Length > 2 ? w[2] : "";
             return (bmIp.Length > 0 && wifiIp == bmIp)
                 || (bmSerial.Length > 0 && hwSerial.Length > 0 && hwSerial == bmSerial);
@@ -1863,7 +1863,7 @@ namespace ScrcpyGui
             foreach (var s in sess)
             {
                 string label = s[0];
-                string bare = label.Split(':')[0];
+                string bare = label.Split(new char[] { ':' })[0];
                 if (label == name || bare == ip || (serial.Length > 0 && label == serial)) return true;
             }
             return false;
@@ -2037,14 +2037,14 @@ namespace ScrcpyGui
                     // it can be unplugged. Any failure falls back to USB.
                     string pm;
                     string got = Promote(serial, out pm);
-                    log.AppendLine(pm.Split('\n')[0]);
+                    log.AppendLine(pm.Split(new char[] { '\n' })[0]);
                     if (got != null) launchSerial = got + ":" + Port;
                     else log.AppendLine("Falling back to the USB cable.");
                 }
                 if (kind == "Mirror")
                 {
                     LaunchScrcpy(launchSerial, label, "Mirror", mode);
-                    RecordLast(label, acquireIp != null ? acquireIp : (serial.Contains(":") ? serial.Split(':')[0] : ""));
+                    RecordLast(label, acquireIp != null ? acquireIp : (serial.Contains(":") ? serial.Split(new char[] { ':' })[0] : ""));
                     log.AppendLine("Launched mirror for [" + label + "]" + (launchSerial.Contains(":") ? "" : " over USB") + ".");
                 }
                 else
@@ -2264,7 +2264,7 @@ namespace ScrcpyGui
             {
                 int code = AcquireSmart(ip, log);
                 if (code == 0) return endpoint;
-                log.AppendLine(ExplainAcquire(code, name).Split('\n')[0]);
+                log.AppendLine(ExplainAcquire(code, name).Split(new char[] { '\n' })[0]);
             }
             else
                 log.AppendLine("Wireless unreachable (" + ip + ") - phone not on a network this PC can ping.");
@@ -2349,7 +2349,7 @@ namespace ScrcpyGui
                 ListDevices(usb, wifi);
                 string serial = null;
                 foreach (var u in usb) if (u[0] == label || u[2] == ip) serial = u[0];
-                foreach (var w in wifi) if (w[0].Split(':')[0] == ip) serial = w[0];
+                foreach (var w in wifi) if (w[0].Split(new char[] { ':' })[0] == ip) serial = w[0];
                 if (serial == null && !string.IsNullOrEmpty(ip))
                 {
                     serial = ResolveLaunchSerial(label, ip, log);
@@ -2424,7 +2424,7 @@ namespace ScrcpyGui
             }
             else if (col == 1)
             {
-                string ip = newVal.Split(':')[0];
+                string ip = newVal.Split(new char[] { ':' })[0];
                 System.Net.IPAddress parsed;
                 if (!System.Net.IPAddress.TryParse(ip, out parsed) || !ip.Contains("."))
                 {
@@ -2478,7 +2478,7 @@ namespace ScrcpyGui
             string payload = e.Data.GetData(DataFormats.Text) as string;
             if (payload == null) payload = e.Data.GetData(typeof(string)) as string;
             if (payload == null) { AppendOutput("Drop rejected: no text payload.\r\n"); return; }
-            string[] parts = payload.Split('|');
+            string[] parts = payload.Split(new char[] { '|' });
             if (parts.Length != 4) { AppendOutput("Drop rejected: bad payload '" + payload + "'.\r\n"); return; }
             BookmarkDevice(parts[0], parts[1], parts[2], parts[3]);
         }
@@ -2643,7 +2643,7 @@ namespace ScrcpyGui
         {
             string res = cmbResolution.Text.Trim();
             string dpi = cmbDpi.Text.Trim();
-            string[] wh = res.Split('x');
+            string[] wh = res.Split(new char[] { 'x' });
             int w, h, d;
             if (wh.Length != 2 || !int.TryParse(wh[0].Trim(), out w) || !int.TryParse(wh[1].Trim(), out h) || w < 1 || h < 1)
             {
