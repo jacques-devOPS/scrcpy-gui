@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.44";
+        public const string GuiVersion = "1.1.45";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -331,7 +331,7 @@ namespace ScrcpyGui
 
             gbBm = MakeGroup("Bookmarks  (double-click to connect and mirror)");
             gbBm.Dock = DockStyle.Fill;
-            lvBookmarks = MakeList(new string[] { "Name", "IP", "Serial", "Link" }, new int[] { 146, 80, 85, 55 });
+            lvBookmarks = MakeList(new string[] { "Name", "IP", "Serial", "Link" }, new int[] { 120, 80, 120, 55 });
             lvBookmarks.ClientSizeChanged += delegate { FitBookmarkColumns(); };
             lvBookmarks.AllowDrop = true;
             lvBookmarks.DragEnter += OnBmDragEnter;
@@ -1869,19 +1869,22 @@ namespace ScrcpyGui
             Font f = lvBookmarks.Font;
             const int pad = 14;   // cell inset on both sides, with headroom before the ellipsis
             int ipW = TextRenderer.MeasureText("255.255.255.255", f).Width + pad;
-            int serW = TextRenderer.MeasureText("Serial", f).Width + pad;
-            int linkW = TextRenderer.MeasureText("USB+WiFi", f).Width + pad;
-            foreach (ListViewItem it in lvBookmarks.Items)
+            using (Font bold = new Font(f, FontStyle.Bold))
             {
-                int w = TextRenderer.MeasureText(it.SubItems[2].Text, f).Width + pad;
-                if (w > serW) serW = w;
+                int serW = TextRenderer.MeasureText("Serial", bold).Width + pad;
+                int linkW = TextRenderer.MeasureText("USB+WiFi", bold).Width + pad;
+                foreach (ListViewItem it in lvBookmarks.Items)
+                {
+                    int w = TextRenderer.MeasureText(it.SubItems[2].Text, it.Font).Width + pad + 10;
+                    if (w > serW) serW = w;
+                }
+                int nameW = client - ipW - serW - linkW - 1;   // -1: never trigger a horizontal scrollbar
+                if (nameW < 40) nameW = 40;
+                lvBookmarks.Columns[0].Width = nameW;
+                lvBookmarks.Columns[1].Width = ipW;
+                lvBookmarks.Columns[2].Width = serW;
+                lvBookmarks.Columns[3].Width = linkW;
             }
-            int nameW = client - ipW - serW - linkW - 1;   // -1: never trigger a horizontal scrollbar
-            if (nameW < 60) nameW = 60;
-            lvBookmarks.Columns[0].Width = nameW;
-            lvBookmarks.Columns[1].Width = ipW;
-            lvBookmarks.Columns[2].Width = serW;
-            lvBookmarks.Columns[3].Width = linkW;
         }
 
         // ==================================================== Actions

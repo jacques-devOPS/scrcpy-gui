@@ -1,4 +1,4 @@
-# scrcpy GUI v1.1.44
+# scrcpy GUI v1.1.45
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 

@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.45
+
+### Fixed
+- Bookmark columns: the new Link column no longer squeezes the Serial column. Serial width is measured with the actual row font, including bold active-session rows.
+
 ## 1.1.44
 
 ### Added
