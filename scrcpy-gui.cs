@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.43";
+        public const string GuiVersion = "1.1.44";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -331,7 +331,7 @@ namespace ScrcpyGui
 
             gbBm = MakeGroup("Bookmarks  (double-click to connect and mirror)");
             gbBm.Dock = DockStyle.Fill;
-            lvBookmarks = MakeList(new string[] { "Name", "IP", "Serial" }, new int[] { 166, 80, 85 });
+            lvBookmarks = MakeList(new string[] { "Name", "IP", "Serial", "Link" }, new int[] { 146, 80, 85, 55 });
             lvBookmarks.ClientSizeChanged += delegate { FitBookmarkColumns(); };
             lvBookmarks.AllowDrop = true;
             lvBookmarks.DragEnter += OnBmDragEnter;
@@ -1762,7 +1762,7 @@ namespace ScrcpyGui
                         it.SubItems[4].ForeColor = c;
                         lvDevices.Items.Add(it);
                     }
-                    PaintBookmarks(bms);
+                    PaintBookmarks(bms, usb, wifi, sess);
                     lvSessions.Items.Clear();
                     foreach (var s in sess) lvSessions.Items.Add(new ListViewItem(new string[] { s[0], s[1] }));
                     UpdateAdbStatus();
@@ -1778,13 +1778,24 @@ namespace ScrcpyGui
         // enumeration and network probes.
         void PaintBookmarks(List<string[]> bms)
         {
+            PaintBookmarks(bms, null, null, null);
+        }
+
+        void PaintBookmarks(List<string[]> bms, List<string[]> usb, List<string[]> wifi, List<string[]> sess)
+        {
             string keep = lvBookmarks.SelectedItems.Count > 0
                         ? lvBookmarks.SelectedItems[0].SubItems[0].Text : null;
             lvBookmarks.BeginUpdate();
             lvBookmarks.Items.Clear();
             foreach (var b in bms)
             {
-                var it = new ListViewItem(new string[] { b[0], b[1], b.Length > 3 ? b[3] : "" });
+                string link = BookmarkLink(b, usb, wifi);
+                var it = new ListViewItem(new string[] { b[0], b[1], b.Length > 3 ? b[3] : "", link });
+                it.UseItemStyleForSubItems = true;
+                Color c = BookmarkLinkColor(link);
+                if (c != Color.Empty) it.ForeColor = c;
+                if (BookmarkHasSession(b, sess))
+                    it.Font = new Font(lvBookmarks.Font, FontStyle.Bold);
                 lvBookmarks.Items.Add(it);
                 if (keep != null && b[0] == keep) it.Selected = true;
             }
@@ -1792,28 +1803,85 @@ namespace ScrcpyGui
             FitBookmarkColumns();
         }
 
+        bool BookmarkMatchesUsb(string[] b, string[] u)
+        {
+            string bmIp = b.Length > 1 ? b[1] : "";
+            string bmSerial = b.Length > 3 ? b[3] : "";
+            return (bmSerial.Length > 0 && u[0] == bmSerial)
+                || (bmIp.Length > 0 && u.Length > 2 && u[2] == bmIp);
+        }
+
+        bool BookmarkMatchesWifi(string[] b, string[] w)
+        {
+            string bmIp = b.Length > 1 ? b[1] : "";
+            string bmSerial = b.Length > 3 ? b[3] : "";
+            string wifiIp = w[0].Split(':')[0];
+            string hwSerial = w.Length > 2 ? w[2] : "";
+            return (bmIp.Length > 0 && wifiIp == bmIp)
+                || (bmSerial.Length > 0 && hwSerial.Length > 0 && hwSerial == bmSerial);
+        }
+
+        string BookmarkLink(string[] b, List<string[]> usb, List<string[]> wifi)
+        {
+            bool hasUsb = false, hasWifi = false;
+            if (usb != null)
+                foreach (var u in usb)
+                    if (BookmarkMatchesUsb(b, u)) { hasUsb = true; break; }
+            if (wifi != null)
+                foreach (var w in wifi)
+                    if (BookmarkMatchesWifi(b, w)) { hasWifi = true; break; }
+            if (hasUsb && hasWifi) return "USB+WiFi";
+            if (hasUsb) return "USB";
+            if (hasWifi) return "WiFi";
+            return "";
+        }
+
+        Color BookmarkLinkColor(string link)
+        {
+            if (link == "USB") return Color.RoyalBlue;
+            if (link == "WiFi") return Color.Green;
+            if (link == "USB+WiFi") return Color.DarkCyan;
+            return Color.Empty;
+        }
+
+        bool BookmarkHasSession(string[] b, List<string[]> sess)
+        {
+            if (sess == null) return false;
+            string name = b.Length > 0 ? b[0] : "";
+            string ip = b.Length > 1 ? b[1] : "";
+            string serial = b.Length > 3 ? b[3] : "";
+            foreach (var s in sess)
+            {
+                string label = s[0];
+                string bare = label.Split(':')[0];
+                if (label == name || bare == ip || (serial.Length > 0 && label == serial)) return true;
+            }
+            return false;
+        }
+
         // IP is sized for the longest possible address, Serial for the longest
-        // one present, and Name takes what is left - so Serial always ends
-        // flush with the right edge and no IP is ever cut short.
+        // one present, Link for its fixed labels, and Name takes what is left.
         void FitBookmarkColumns()
         {
-            if (lvBookmarks == null || lvBookmarks.Columns.Count < 3) return;
+            if (lvBookmarks == null || lvBookmarks.Columns.Count < 4) return;
             int client = lvBookmarks.ClientSize.Width;
             if (client < 120) return;
             Font f = lvBookmarks.Font;
             const int pad = 14;   // cell inset on both sides, with headroom before the ellipsis
             int ipW = TextRenderer.MeasureText("255.255.255.255", f).Width + pad;
             int serW = TextRenderer.MeasureText("Serial", f).Width + pad;
+            int linkW = TextRenderer.MeasureText("USB+WiFi", f).Width + pad;
             foreach (ListViewItem it in lvBookmarks.Items)
             {
                 int w = TextRenderer.MeasureText(it.SubItems[2].Text, f).Width + pad;
                 if (w > serW) serW = w;
             }
-            int nameW = client - ipW - serW - 1;   // -1: never trigger a horizontal scrollbar
+            int nameW = client - ipW - serW - linkW - 1;   // -1: never trigger a horizontal scrollbar
             if (nameW < 60) nameW = 60;
             lvBookmarks.Columns[0].Width = nameW;
             lvBookmarks.Columns[1].Width = ipW;
             lvBookmarks.Columns[2].Width = serW;
+            lvBookmarks.Columns[3].Width = linkW;
         }
 
         // ==================================================== Actions

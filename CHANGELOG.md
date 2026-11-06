@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.44
+
+### Added
+- Bookmark link status: a new **Link** column shows USB, WiFi or USB+WiFi using the existing refresh data. USB bookmarks are blue, WiFi bookmarks are green, and bookmarks with active scrcpy sessions are bold.
+
 ## 1.1.43
 
 ### Added
