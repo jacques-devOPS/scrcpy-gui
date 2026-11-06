@@ -13,6 +13,15 @@ if not exist "%CSC%" (
     pause
     exit /b 1
 )
+set VER=
+for /f tokens^=2^ delims^=^" %%v in ('findstr /c:"const string GuiVersion" scrcpy-gui.cs') do set VER=%%v
+if "%VER%"=="" (
+    echo Could not read GuiVersion from scrcpy-gui.cs.
+    pause
+    exit /b 1
+)
+echo Building scrcpy GUI %VER% from %CD%
+
 set ICON=
 if exist scrcpy-gui.ico set ICON=/win32icon:scrcpy-gui.ico
 set REFS=/r:System.Windows.Forms.dll /r:System.Drawing.dll
