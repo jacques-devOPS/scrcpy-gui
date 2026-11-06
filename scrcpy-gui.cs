@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.45";
+        public const string GuiVersion = "1.1.46";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -378,6 +378,15 @@ namespace ScrcpyGui
             bmBar.Controls.Add(bmButtons);
             bmBar.Controls.Add(tgConsole);
             tgConsole.BringToFront();
+            var bmLegend = new Label
+            {
+                Text = "Legend: USB=blue, WiFi=green, USB+WiFi=cyan, bold=active session",
+                Dock = DockStyle.Bottom,
+                Height = 18,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(4, 0, 0, 0),
+                ForeColor = Color.DimGray
+            };
             // Same size rules as the flow buttons; only the position differs.
             bmBar.Layout += delegate
             {
@@ -385,6 +394,7 @@ namespace ScrcpyGui
                 tgConsole.Left = bmBar.ClientSize.Width - tgConsole.Width - 2;
             };
             gbBm.Controls.Add(lvBookmarks);
+            gbBm.Controls.Add(bmLegend);
             gbBm.Controls.Add(bmBar);
 
             gbSet = MakeGroup("Settings (pref.ini)");

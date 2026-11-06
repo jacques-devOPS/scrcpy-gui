@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.46
+
+### Added
+- Bookmark legend in the app: USB=blue, WiFi=green, USB+WiFi=cyan, bold=active session.
+
 ## 1.1.45
 
 ### Fixed

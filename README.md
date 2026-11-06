@@ -1,4 +1,4 @@
-# scrcpy GUI v1.1.45
+# scrcpy GUI v1.1.46
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 
@@ -10,7 +10,7 @@ Created by **Jacques Sabah**, with interface design input from **Sam Trindade**.
 - **One-click mirroring** — double-click a device to mirror. On green (reachable) USB devices, promotes to wireless automatically via `tcpip 5555`.
 - **Wireless promote** — detects when a device IP is on your network and enables WiFi mode through the cable first; you can unplug after the mirror launches.
 - **Virtual displays** — launch DeX or other VD modes. Resolution and DPI are independent, writable fields: presets or any custom value.
-- **Bookmarks** — save devices by name and IP. Name and IP are yours to edit; serial and model are read from the device whenever it connects, so the serial column always shows which physical phone answers at that address. Connected bookmarks are color-coded by link type (USB blue, WiFi green) and active sessions are bold.
+- **Bookmarks** — save devices by name and IP. Name and IP are yours to edit; serial and model are read from the device whenever it connects, so the serial column always shows which physical phone answers at that address. Connected bookmarks are color-coded by link type (USB blue, WiFi green) and active sessions are bold; the app shows this legend under the bookmark list.
 - **Sessions** — live list of running scrcpy windows with kill controls (selected / all for device / all windows).
 - **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with **Files** in a bookmark's right-click menu.
 - **Window geometry** — "Save layout" in the main window records the position and size of every open mirror at once, and restores them on the next launch.
