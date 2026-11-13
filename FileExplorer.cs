@@ -573,7 +573,7 @@ namespace ScrcpyGui
                 string outp, err;
                 // Trailing slash: ls then lists a symlinked dir's contents
                 // (/sdcard is a link on Android) instead of the link itself.
-                int code = RunAdb("shell ls -la \"" + (path == "/" ? "/" : path + "/") + "\"", out outp, out err);
+                int code = RunAdb(Sh("ls -la " + ShQ(path == "/" ? "/" : path + "/")), out outp, out err);
                 var entries = ParseLs(outp, path);
                 BeginInvoke(new Action(delegate
                 {
@@ -798,7 +798,7 @@ namespace ScrcpyGui
             var t = new Thread(delegate ()
             {
                 string outp, err;
-                int code = RunAdb("shell mkdir \"" + dir + "\"", out outp, out err);
+                int code = RunAdb(Sh("mkdir " + ShQ(dir)), out outp, out err);
                 BeginInvoke(new Action(delegate
                 {
                     SetBusy(false, code == 0 ? "" : "mkdir failed: " + err.Trim());
@@ -842,7 +842,7 @@ namespace ScrcpyGui
                 foreach (string p in paths)
                 {
                     string outp, err;
-                    if (RunAdb("shell rm -rf \"" + p + "\"", out outp, out err) != 0) failed++;
+                    if (RunAdb(Sh("rm -rf " + ShQ(p)), out outp, out err) != 0) failed++;
                 }
                 int f = failed;
                 BeginInvoke(new Action(delegate
@@ -1166,7 +1166,7 @@ namespace ScrcpyGui
             try
             {
                 string outp, err;
-                RunAdb("shell ls -la \"" + (dir == "/" ? "/" : dir.TrimEnd('/') + "/") + "\"", out outp, out err);
+                RunAdb(Sh("ls -la " + ShQ(dir == "/" ? "/" : dir.TrimEnd('/') + "/")), out outp, out err);
                 foreach (var de in ParseLs(outp, dir == "/" ? "/" : dir.TrimEnd('/')))
                     map[de.Name] = de;
             }
@@ -1270,7 +1270,7 @@ namespace ScrcpyGui
                 // -a: pull keeps the device file's modification time instead of stamping
                 // the copy time, so conflict dates compare real ages
                 string opts = it.Verb == "pull" ? " -a" : "";
-                int code = RunAdbStream(it.Verb + opts + " \"" + it.Src + "\" \"" + target + "\"", null, out tail);
+                int code = RunAdbStream(it.Verb + opts + " " + Arg(it.Src) + " " + Arg(target), null, out tail);
                 if (code == 0) it.State = 2;
                 else { it.Error = cancelXfer ? "cancelled" : LastLine(tail); it.State = 3; }
             }
@@ -1419,11 +1419,11 @@ namespace ScrcpyGui
                 string outp, err;
                 if (isDir)
                 {
-                    RunAdb("shell du -sk \"" + path.TrimEnd('/') + "/\"", out outp, out err);
+                    RunAdb(Sh("du -sk " + ShQ(path.TrimEnd('/') + "/")), out outp, out err);
                     var m = Regex.Match(outp, @"^\s*(\d+)");
                     return m.Success ? long.Parse(m.Groups[1].Value) * 1024 : 0;
                 }
-                RunAdb("shell stat -c %s \"" + path + "\"", out outp, out err);
+                RunAdb(Sh("stat -c %s " + ShQ(path)), out outp, out err);
                 long v;
                 return long.TryParse(outp.Trim(), out v) ? v : 0;
             }
@@ -1539,6 +1539,40 @@ namespace ScrcpyGui
         }
 
         // ------------------------------------------------ adb plumbing
+        // adb joins everything after "shell" with spaces and hands the result
+        // to the device shell, so quotes around a single path never arrive:
+        // a name with a space would reach rm/ls/mkdir as two paths. The whole
+        // device command therefore travels as ONE adb argument (Arg), with
+        // each path single-quoted for the device shell (ShQ) - which also
+        // keeps $, backticks and the like literal.
+        static string ShQ(string path)
+        {
+            return "'" + path.Replace("'", "'\\''") + "'";
+        }
+
+        static string Sh(string deviceCommand)
+        {
+            return "shell " + Arg(deviceCommand);
+        }
+
+        // One process argument, quoted by the Windows command-line rules
+        // (backslashes double only before a quote).
+        static string Arg(string a)
+        {
+            var sb = new StringBuilder("\"");
+            int slashes = 0;
+            foreach (char c in a)
+            {
+                if (c == '\\') { slashes++; continue; }
+                if (c == '"') { sb.Append('\\', slashes * 2 + 1); sb.Append('"'); }
+                else { sb.Append('\\', slashes); sb.Append(c); }
+                slashes = 0;
+            }
+            sb.Append('\\', slashes * 2);
+            sb.Append('"');
+            return sb.ToString();
+        }
+
         int RunAdb(string args, out string stdout, out string stderr)
         {
             var psi = new ProcessStartInfo
@@ -1552,9 +1586,16 @@ namespace ScrcpyGui
             };
             using (var p = Process.Start(psi))
             {
+                // Drain stderr on its own thread: reading the two pipes one
+                // after the other deadlocks once the unread one fills up.
+                string errText = "";
+                var te = new Thread(delegate () { try { errText = p.StandardError.ReadToEnd(); } catch { } });
+                te.IsBackground = true;
+                te.Start();
                 stdout = p.StandardOutput.ReadToEnd();
-                stderr = p.StandardError.ReadToEnd();
                 p.WaitForExit();
+                te.Join();
+                stderr = errText;
                 return p.ExitCode;
             }
         }

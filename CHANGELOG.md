@@ -8,6 +8,22 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.49
+
+### Fixed
+- File explorer: device paths containing a space were split in two before reaching the device, because adb joins the words after `shell` without quoting. Listing, New folder, Delete and the size checks were affected; **Delete on a name with a space could remove a different item** (deleting `DCIM Backup` ran `rm -rf` on `DCIM`). Each device command is now passed as one argument with every path single-quoted, which also keeps `$`, backticks and quotes in names literal.
+- File explorer: a listing that produced a lot of error output could hang forever; the two output pipes are now read concurrently.
+- File explorer: upload and download paths ending in a backslash or containing a quote were passed to adb incorrectly.
+- A mirror or DeX window that closed straight after launch (for example an older scrcpy rejecting a 4.0 option such as Flex DeX display) was still reported as "Launched". The status line and console now say that scrcpy closed, with its exit code.
+- Closing the main window while an operation was still running could crash the app. A refresh that hit an error (a locked `bookmarks.txt`, for instance) could do the same.
+- Saved window layouts were read and written from several threads without a lock.
+- A bookmark name containing `]` was cut short in the sessions list. A name containing a double quote broke the scrcpy command line and is now refused.
+- Linux: the app crashed at the first refresh (`EnumWindows` is a Windows call). Session listing, per-session kill and Save layout are now skipped on Linux; see "Linux status" in the README.
+
+### Changed
+- Faster refresh: devices are queried side by side instead of one after another, and so are the reachability pings — an unreachable device no longer adds its 1.5 s timeout to every other device's.
+- Faster mirror: launching a bookmark that adb already holds a connection to takes one `adb devices` call instead of first querying every attached device.
+
 ## 1.1.48
 
 ### Added

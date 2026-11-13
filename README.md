@@ -1,4 +1,4 @@
-# scrcpy GUI v1.1.48
+# scrcpy GUI v1.1.49
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 
@@ -91,7 +91,13 @@ Both are created on first run with defaults and can be backed up or shared.
 
 **Mirror won't launch** — check the Console for error details. Common causes: adb server wedged (hit "Restart adb"), phone doesn't allow USB debugging, or scrcpy/adb download failed (check internet).
 
+**Mirror or DeX window never appears** — the status line reports when scrcpy closes straight after launch. The usual cause is an option the installed scrcpy does not know (Flex DeX display, Window fit and Lock aspect ratio need scrcpy 4.0). Tick **Show scrcpy console** in Settings and launch again to read scrcpy's own message.
+
 **Window geometry not saving** — position the mirror windows, then click **Save layout** in the main window. It records every open mirror at once.
+
+## Linux status
+
+The Windows build is the supported one. Under Mono the app starts, lists devices, keeps bookmarks and settings, and launches mirror and DeX windows. Not available on Linux yet, because they read window titles through Windows: the Active sessions list, killing a single session (Kill all works), the three-display limit per device, the "already mirrored" check in Mirror all, and Save layout. Downloading and updating scrcpy is Windows-only by design.
 
 ## License
 

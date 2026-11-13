@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.48";
+        public const string GuiVersion = "1.1.49";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -138,6 +138,7 @@ namespace ScrcpyGui
         Button btnRefresh, btnMirror, btnVd, btnKillSel, btnKillDev, btnKillAll, btnBookmarkDev, btnSaveGeom;
         Button btnConnectAll, btnBmDex, btnBmAdd;
         System.Windows.Forms.Timer saveFlashTimer;
+        string pendingStatus;   // UI thread only
         TextBox bmEditBox;
         ListViewItem bmEditItem;
         int bmEditCol;
@@ -1145,6 +1146,32 @@ namespace ScrcpyGui
         // USB entries also carry the wlan IP detected over the cable.
         void ListDevices(List<string[]> usb, List<string[]> wifi)
         {
+            var serials = ConnectedSerials();
+            // Each device needs its own adb round trips; run them side by
+            // side so the wait is one device's worth, not the sum of all.
+            var rows = new string[serials.Count][];
+            var probes = new List<Thread>();
+            for (int i = 0; i < serials.Count; i++)
+            {
+                int idx = i;
+                string sn = serials[i];
+                var th = new Thread(delegate () { try { rows[idx] = ProbeDevice(sn); } catch { } });
+                th.IsBackground = true;
+                th.Start();
+                probes.Add(th);
+            }
+            foreach (var th in probes) th.Join();
+            foreach (var row in rows)
+            {
+                if (row == null) continue;
+                if (row[0].Contains(":")) wifi.Add(row); else usb.Add(row);
+            }
+        }
+
+        // Serials adb reports as ready ("device" state), in adb's order.
+        List<string> ConnectedSerials()
+        {
+            var serials = new List<string>();
             string outp = Adb("devices") ?? "";
             foreach (string raw in outp.Split(new char[] { '\n' }))
             {
@@ -1152,25 +1179,50 @@ namespace ScrcpyGui
                 if (line.Length == 0 || line.StartsWith("List of devices")) continue;
                 string[] tok = line.Split(new char[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (tok.Length < 2 || tok[1] != "device") continue;
-                if (tok[0].Contains(":"))
-                {
-                    // Over WiFi the adb serial is only ip:port, so the hardware
-                    // serial is read from the device - in the same shell call
-                    // as the model, so it costs no extra round trip.
-                    string props = Adb("-s " + tok[0] + " shell \"getprop ro.product.model; getprop ro.serialno\"") ?? "";
-                    string[] pl = props.Replace("\r", "").Split(new char[] { '\n' });
-                    string wm = pl.Length > 0 ? pl[0].Trim() : "";
-                    string ws = pl.Length > 1 ? pl[1].Trim() : "";
-                    wifi.Add(new string[] { tok[0], wm.Length > 0 ? wm : "unknown", ws });
-                }
-                else
-                {
-                    string model = (Adb("-s " + tok[0] + " shell getprop ro.product.model") ?? "unknown").Trim();
-                    if (model.Length == 0) model = "unknown";
-                    string ip = DetectIp(tok[0]) ?? "";
-                    usb.Add(new string[] { tok[0], model, ip });
-                }
+                serials.Add(tok[0]);
             }
+            return serials;
+        }
+
+        // One device's row: { serial, model, hardware serial } over WiFi,
+        // { serial, model, wlan IP } over USB.
+        string[] ProbeDevice(string sn)
+        {
+            if (sn.Contains(":"))
+            {
+                // Over WiFi the adb serial is only ip:port, so the hardware
+                // serial is read from the device - in the same shell call
+                // as the model, so it costs no extra round trip.
+                string props = Adb("-s " + sn + " shell \"getprop ro.product.model; getprop ro.serialno\"") ?? "";
+                string[] pl = props.Replace("\r", "").Split(new char[] { '\n' });
+                string wm = pl.Length > 0 ? pl[0].Trim() : "";
+                string ws = pl.Length > 1 ? pl[1].Trim() : "";
+                return new string[] { sn, wm.Length > 0 ? wm : "unknown", ws };
+            }
+            string model = (Adb("-s " + sn + " shell getprop ro.product.model") ?? "unknown").Trim();
+            if (model.Length == 0) model = "unknown";
+            string ip = DetectIp(sn) ?? "";
+            return new string[] { sn, model, ip };
+        }
+
+        // Same-network verdict for several IPs at once. An unreachable IP
+        // costs a full ping timeout, so the pings run side by side.
+        bool[] ReachableAll(List<string> ips)
+        {
+            var ok = new bool[ips.Count];
+            var pings = new List<Thread>();
+            for (int i = 0; i < ips.Count; i++)
+            {
+                int idx = i;
+                string ip = ips[i];
+                if (ip.Length == 0) continue;
+                var th = new Thread(delegate () { try { ok[idx] = SameSubnet(ip) || Reachable(ip); } catch { } });
+                th.IsBackground = true;
+                th.Start();
+                pings.Add(th);
+            }
+            foreach (var th in pings) th.Join();
+            return ok;
         }
 
         // Same-network test.
@@ -1325,8 +1377,11 @@ namespace ScrcpyGui
             string title = "[" + label + "] " + role;
             string geomFlags = "";
             string gk = GeomKey(label);
-            if (role == "Mirror" && mirrorGeom.ContainsKey(gk))
-                geomFlags = mirrorGeom[gk] + " ";
+            if (role == "Mirror")
+                lock (prefLock)
+                {
+                    if (mirrorGeom.ContainsKey(gk)) geomFlags = mirrorGeom[gk] + " ";
+                }
             string audioFlag = audioOnCached ? "" : "--no-audio ";
             string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
                             + (renderFitCached == "letterbox" ? "" : "--render-fit=" + renderFitCached + " ");
@@ -1338,7 +1393,40 @@ namespace ScrcpyGui
             };
             if (useConsoleCached) { psi.UseShellExecute = true; }
             else { psi.UseShellExecute = false; psi.CreateNoWindow = true; }
-            Process.Start(psi);
+            var proc = Process.Start(psi);
+            if (proc == null) return;
+            // With the console hidden, a scrcpy that rejects an option (an
+            // older scrcpy given a 4.0 flag, say) dies unseen. Watch the first
+            // moments and say so instead of leaving a silent "Launched".
+            var watch = new Thread(delegate ()
+            {
+                try
+                {
+                    if (proc.WaitForExit(2500) && proc.ExitCode != 0)
+                        LogLine("[" + label + "] " + role + ": scrcpy closed at once (exit code " + proc.ExitCode
+                              + "). Tick \"Show scrcpy console\" in Settings and launch again to see the reason.");
+                }
+                catch { }
+                finally { try { proc.Dispose(); } catch { } }
+            });
+            watch.IsBackground = true;
+            watch.Start();
+        }
+
+        // One line into the Console and the status bar, from any thread.
+        void LogLine(string line)
+        {
+            try
+            {
+                if (!IsHandleCreated) return;
+                BeginInvoke(new Action(delegate ()
+                {
+                    AppendOutput(line + "\r\n");
+                    pendingStatus = line;
+                    lblStatus.Text = line;
+                }));
+            }
+            catch { }
         }
 
         // Saves the position and size of every open mirror window at once.
@@ -1387,6 +1475,11 @@ namespace ScrcpyGui
 
         bool SaveGeometryFor(string label)
         {
+            if (!IsWindows())
+            {
+                AppendOutput("Save layout reads window positions through Windows; not available on Linux yet.\r\n");
+                return false;
+            }
             string title = "[" + label + "] Mirror";
             IntPtr hwnd = FindWindow(null, title);
             RECT r;
@@ -1401,8 +1494,12 @@ namespace ScrcpyGui
                 AppendOutput("[" + label + "] looks minimized - restore it before saving.\r\n");
                 return false;
             }
-            mirrorGeom[GeomKey(label)] = "--window-x=" + r.Left + " --window-y=" + r.Top +
+            string geomKey = GeomKey(label);
+            lock (prefLock)
+            {
+                mirrorGeom[geomKey] = "--window-x=" + r.Left + " --window-y=" + r.Top +
                                 " --window-width=" + w + " --window-height=" + h;
+            }
             AppendOutput("Saved [" + label + "]: " + w + "x" + h + " at " + r.Left + "," + r.Top + ".\r\n");
             return true;
         }
@@ -1416,6 +1513,7 @@ namespace ScrcpyGui
         List<string[]> Sessions()
         {
             var list = new List<string[]>();
+            if (!IsWindows()) return list;   // window enumeration is Win32; see README (Linux)
             var scrcpyPids = new HashSet<uint>();
             foreach (var p in ScrcpyProcs()) { try { scrcpyPids.Add((uint)p.Id); } catch { } }
             EnumWindows(delegate (IntPtr hwnd, IntPtr lp)
@@ -1426,7 +1524,7 @@ namespace ScrcpyGui
                 if (!scrcpyPids.Contains(pid)) return true;
                 string t = WinText(hwnd);
                 if (t.Length == 0 || t[0] != '[') return true;
-                int rb = t.IndexOf(']');
+                int rb = t.LastIndexOf(']');   // a label may itself contain ']'
                 if (rb <= 0) return true;
                 list.Add(new string[] { t.Substring(1, rb - 1), t.Substring(rb + 1).Trim() });
                 return true;
@@ -1456,6 +1554,7 @@ namespace ScrcpyGui
         // Kill the PID that owns a window whose title matches predicate.
         void KillByTitle(Func<string, bool> match)
         {
+            if (!IsWindows()) return;
             var kill = new HashSet<uint>();
             EnumWindows(delegate (IntPtr hwnd, IntPtr lp)
             {
@@ -1535,6 +1634,7 @@ namespace ScrcpyGui
         {
             if (string.IsNullOrEmpty(name) || name.Trim().Length == 0) return false;
             if (name.IndexOf('|') >= 0) return false;
+            if (name.IndexOf('"') >= 0) return false;   // would break the scrcpy --window-title argument
             foreach (char c in name)
                 if (char.IsControl(c)) return false;
             return true;
@@ -1639,12 +1739,17 @@ namespace ScrcpyGui
                 bool isLaunch = what.StartsWith("mirror") || what.StartsWith("vd") ||
                                 what.StartsWith("connect+mirror") || what.StartsWith("reconnect");
                 if (refreshAfter && isLaunch) Thread.Sleep(700);
-                BeginInvoke(new Action(delegate ()
+                // Closing the window mid-operation must not crash the process.
+                try
                 {
-                    AppendOutput("> " + what + "\r\n" + msg.Replace("\n", "\r\n").Trim() + "\r\n");
-                    SetBusy(false, "");
-                    if (refreshAfter) RefreshAll();
-                }));
+                    BeginInvoke(new Action(delegate ()
+                    {
+                        AppendOutput("> " + what + "\r\n" + msg.Replace("\n", "\r\n").Trim() + "\r\n");
+                        SetBusy(false, "");
+                        if (refreshAfter) RefreshAll();
+                    }));
+                }
+                catch { }
             });
             t.IsBackground = true;
             t.Start();
@@ -1652,7 +1757,10 @@ namespace ScrcpyGui
 
         void SetBusy(bool busy, string what)
         {
-            lblStatus.Text = busy ? "Running: " + what : "Ready";
+            // A launch failure reported by LogLine stays on the status line
+            // until the next operation, instead of being wiped by "Ready".
+            if (busy && what != "refresh") pendingStatus = null;
+            lblStatus.Text = busy ? "Running: " + what : (pendingStatus ?? "Ready");
             UseWaitCursor = busy;
         }
 
@@ -1703,6 +1811,9 @@ namespace ScrcpyGui
             SetBusy(true, "refresh");
             var t = new Thread(delegate ()
             {
+                // An exception on this thread would take the whole app down
+                // (a locked bookmarks file, the window closing mid-refresh).
+                try {
                 var usb = new List<string[]>();
                 var wifi = new List<string[]>();
                 List<string[]> bms, sess;
@@ -1737,22 +1848,29 @@ namespace ScrcpyGui
                 }
                 if (bmDirty) BmSave(bms);
                 sess = Sessions();
+                var probeIps = new List<string>();
+                foreach (var u in usb) probeIps.Add(u[2]);
+                foreach (var w in wifi) probeIps.Add(w[0].Split(new char[] { ':' })[0]);
+                bool[] reach = ReachableAll(probeIps);
                 var usbOk = new List<bool>();
-                foreach (var u in usb) usbOk.Add(u[2].Length > 0 && (SameSubnet(u[2]) || Reachable(u[2])));
+                for (int i = 0; i < usb.Count; i++) usbOk.Add(reach[i]);
                 var wifiOk = new List<bool>();
-                foreach (var w in wifi) wifiOk.Add(SameSubnet(w[0].Split(new char[] { ':' })[0]) || Reachable(w[0].Split(new char[] { ':' })[0]));
+                for (int i = 0; i < wifi.Count; i++) wifiOk.Add(reach[usb.Count + i]);
                 BeginInvoke(new Action(delegate ()
                 {
                     // Layout moves run here, on the UI thread, where the
                     // layout table is otherwise edited.
                     bool geomDirty = false;
-                    foreach (var mv in geomMoves)
-                        if (mirrorGeom.ContainsKey(mv[0]) && !mirrorGeom.ContainsKey(mv[1]))
-                        {
-                            mirrorGeom[mv[1]] = mirrorGeom[mv[0]];
-                            mirrorGeom.Remove(mv[0]);
-                            geomDirty = true;
-                        }
+                    lock (prefLock)
+                    {
+                        foreach (var mv in geomMoves)
+                            if (mirrorGeom.ContainsKey(mv[0]) && !mirrorGeom.ContainsKey(mv[1]))
+                            {
+                                mirrorGeom[mv[1]] = mirrorGeom[mv[0]];
+                                mirrorGeom.Remove(mv[0]);
+                                geomDirty = true;
+                            }
+                    }
                     if (geomDirty) WritePref();
                     lvDevices.Items.Clear();
                     for (int i = 0; i < usb.Count; i++)
@@ -1783,6 +1901,19 @@ namespace ScrcpyGui
                     UpdateAdbStatus();
                     SetBusy(false, "");
                 }));
+                }
+                catch (Exception ex)
+                {
+                    try
+                    {
+                        BeginInvoke(new Action(delegate ()
+                        {
+                            AppendOutput("Refresh failed: " + ex.Message + "\r\n");
+                            SetBusy(false, "");
+                        }));
+                    }
+                    catch { }
+                }
             });
             t.IsBackground = true;
             t.Start();
@@ -2198,7 +2329,7 @@ namespace ScrcpyGui
             name = name.Trim();
             if (!BmNameValid(name))
             {
-                MessageBox.Show("That name cannot be used.\r\n\r\nAny name is accepted except one containing the \"|\" character.",
+                MessageBox.Show("That name cannot be used.\r\n\r\nAny name is accepted except one containing the \"|\" or the double-quote character.",
                     "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -2260,10 +2391,13 @@ namespace ScrcpyGui
         // matched by model - also heals a stale bookmark IP.
         string ResolveLaunchSerial(string name, string ip, StringBuilder log)
         {
+            string endpoint = ip + ":" + Port;
+            // Already connected: one "adb devices" answers it, without
+            // querying every attached device for model and IP first.
+            if (ConnectedSerials().Contains(endpoint)) return endpoint;
             var usb = new List<string[]>();
             var wifi = new List<string[]>();
             ListDevices(usb, wifi);
-            string endpoint = ip + ":" + Port;
             foreach (var w in wifi)
                 if (w[0] == endpoint) return endpoint;
             if (Reachable(ip))
@@ -2415,7 +2549,7 @@ namespace ScrcpyGui
             {
                 if (!BmNameValid(newVal))
                 {
-                    MessageBox.Show("That name cannot be used.\r\n\r\nAny name is accepted except one containing the \"|\" character.",
+                    MessageBox.Show("That name cannot be used.\r\n\r\nAny name is accepted except one containing the \"|\" or the double-quote character.",
                         "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
