@@ -1,4 +1,4 @@
-# scrcpy GUI v1.1.47
+# scrcpy GUI v1.1.48
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 
@@ -14,7 +14,7 @@ Created by **Jacques Sabah**, with interface design input from **Sam Trindade**.
 - **Sessions** — live list of running scrcpy windows with kill controls (selected / all for device / all windows).
 - **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with **Files** in a bookmark's right-click menu.
 - **Window geometry** — "Save layout" in the main window records the position and size of every open mirror at once, and restores them on the next launch.
-- **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding).
+- **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding, flex DeX display).
 - **scrcpy updates** — on Windows, monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open. On Linux, use your package manager for scrcpy/adb updates.
 - **Portable files** — `bookmarks.txt` and `pref.ini` are plain text, shared with the command-line tooling and Windows Dashboard if you keep them.
 - **Minimal footprint** — standalone .exe, no installer. Windows uses .NET Framework 4.5+ (built-in on Win10/11); Linux uses Mono.
@@ -68,7 +68,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Console** — toggle on/off with the "Console v" button at the right of the bookmark button row. Hiding it shrinks the window rather than stretching the other panels, for a compact view.
 
-**Settings** — Session mode (default / no-timeout / screen-off), DeX resolution and DPI (separate fields: pick a preset or type any value), audio routing (off by default: sound stays on the phone), console visibility. **Lock aspect ratio** and **Window fit** (Letterbox, Stretched, Unscaled) control how mirror windows resize — these need scrcpy 4.0 or later, and add nothing to the command line while left at their defaults. **Forward all mouse clicks** sends right and middle clicks to the device (useful for remote-desktop apps such as aRDP) instead of mapping them to BACK and HOME; Shift+right-click and Shift+middle-click still do BACK and HOME. Needs scrcpy 2.5 or later; off by default. Hit Save to persist. **Check for scrcpy updates** compares the installed scrcpy with the latest release and offers the update.
+**Settings** — Session mode (default / no-timeout / screen-off), DeX resolution and DPI (separate fields: pick a preset or type any value), audio routing (off by default: sound stays on the phone), console visibility. **Lock aspect ratio** and **Window fit** (Letterbox, Stretched, Unscaled) control how mirror and DeX windows resize — these need scrcpy 4.0 or later, and add nothing to the command line while left at their defaults. **Flex DeX display** makes the DeX virtual display itself resize with its window (`--flex-display`), so the content always fills the window; the DeX resolution becomes the starting size. Needs scrcpy 4.0 or later; off by default. **Forward all mouse clicks** sends right and middle clicks to the device (useful for remote-desktop apps such as aRDP) instead of mapping them to BACK and HOME; Shift+right-click and Shift+middle-click still do BACK and HOME. Needs scrcpy 2.5 or later; off by default. Hit Save to persist. **Check for scrcpy updates** compares the installed scrcpy with the latest release and offers the update.
 
 ## Keyboard & Mouse
 

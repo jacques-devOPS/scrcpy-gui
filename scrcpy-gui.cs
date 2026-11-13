@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.47";
+        public const string GuiVersion = "1.1.48";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -104,7 +104,7 @@ namespace ScrcpyGui
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
-        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox", prefForwardClicks = "0";
+        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox", prefForwardClicks = "0", prefDexFlex = "0";
         volatile bool audioOnCached = false;   // audio stays on the phone unless enabled
         // Window sizing, both read at launch from background threads.
         volatile bool aspectLockCached = true;
@@ -141,7 +141,7 @@ namespace ScrcpyGui
         TextBox bmEditBox;
         ListViewItem bmEditItem;
         int bmEditCol;
-        CheckBox chkConsole, chkAudio, chkLockAspect, chkForwardClicks;
+        CheckBox chkConsole, chkAudio, chkLockAspect, chkForwardClicks, chkDexFlex;
         RadioButton rbFitLetterbox, rbFitStretched, rbFitUnscaled;
         Button tgConsole;
         bool consoleOpen;
@@ -399,13 +399,13 @@ namespace ScrcpyGui
 
             gbSet = MakeGroup("Settings (pref.ini)");
             gbSet.Dock = DockStyle.Top;
-            gbSet.Height = 262;
-            var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7 };
+            gbSet.Height = 292;
+            var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8 };
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
             // Fixed row heights; the last row takes any slack, with its buttons
             // anchored to the top so they stay level with each other.
-            for (int r = 0; r < 6; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            for (int r = 0; r < 7; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             setPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkConsole = new CheckBox { Text = "Show scrcpy console", Dock = DockStyle.Fill };
             // Both writable: pick a preset or type anything (WxH / integer dpi).
@@ -445,10 +445,15 @@ namespace ScrcpyGui
             fitRow.Controls.Add(rbFitUnscaled);
             setPanel.Controls.Add(fitRow, 0, 5);
             setPanel.SetColumnSpan(fitRow, 2);
+            // Flex DeX (scrcpy 4.0+): the virtual display resizes with its
+            // window. Off passes nothing, so older scrcpy is unaffected.
+            chkDexFlex = new CheckBox { Text = "Flex DeX display (resizes with window)", Dock = DockStyle.Fill };
+            setPanel.Controls.Add(chkDexFlex, 0, 6);
+            setPanel.SetColumnSpan(chkDexFlex, 2);
             btnCheckUpdate = new Button { Text = "Check for scrcpy updates", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
             btnSaveSettings.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            setPanel.Controls.Add(btnCheckUpdate, 1, 6);
-            setPanel.Controls.Add(btnSaveSettings, 0, 6);
+            setPanel.Controls.Add(btnCheckUpdate, 1, 7);
+            setPanel.Controls.Add(btnSaveSettings, 0, 7);
             gbSet.Controls.Add(setPanel);
 
             // Tabs instead of stacking: bookmarks get the full column height,
@@ -1908,7 +1913,8 @@ namespace ScrcpyGui
 
         string DexArgs()
         {
-            return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim();
+            return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim()
+                 + (chkDexFlex.Checked ? " --flex-display" : "");
         }
 
         // Open the two-pane ADB file browser for the selected device row,
@@ -2571,6 +2577,7 @@ namespace ScrcpyGui
                         else if (kl == "aspect_lock") prefAspectLock = v;
                         else if (kl == "render_fit") prefRenderFit = v;
                         else if (kl == "forward_clicks") prefForwardClicks = v;
+                        else if (kl == "dex_flex") prefDexFlex = v;
                         else if (kl == "update_check") prefUpdateCheck = v;
                     }
                     else if (sec == "last")
@@ -2600,6 +2607,7 @@ namespace ScrcpyGui
             chkForwardClicks.Checked = prefForwardClicks == "1";
             forwardClicksCached = chkForwardClicks.Checked;
             chkForwardClicks.CheckedChanged += delegate { forwardClicksCached = chkForwardClicks.Checked; };
+            chkDexFlex.Checked = prefDexFlex == "1";
             if (prefRenderFit == "stretched") rbFitStretched.Checked = true;
             else if (prefRenderFit == "unscaled") rbFitUnscaled.Checked = true;
             else rbFitLetterbox.Checked = true;
@@ -2629,6 +2637,7 @@ namespace ScrcpyGui
                 sb.AppendLine("aspect_lock=" + prefAspectLock);
                 sb.AppendLine("render_fit=" + prefRenderFit);
                 sb.AppendLine("forward_clicks=" + prefForwardClicks);
+                sb.AppendLine("dex_flex=" + prefDexFlex);
                 sb.AppendLine("update_check=" + prefUpdateCheck);
                 sb.AppendLine("[last]");
                 sb.AppendLine("label=" + (lastLabel ?? ""));
@@ -2662,6 +2671,7 @@ namespace ScrcpyGui
             prefAudio = chkAudio.Checked ? "1" : "0";
             prefAspectLock = chkLockAspect.Checked ? "1" : "0";
             prefForwardClicks = chkForwardClicks.Checked ? "1" : "0";
+            prefDexFlex = chkDexFlex.Checked ? "1" : "0";
             prefRenderFit = SelectedRenderFit();
             WritePref();
             AppendOutput("Settings saved to pref.ini.\r\n");

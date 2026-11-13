@@ -8,6 +8,14 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.48
+
+### Added
+- **Flex DeX display** setting. When on, DeX windows launch with `--flex-display`: the virtual display resizes with its window instead of being letterboxed or scaled. The DeX resolution sets the starting size. Persisted as `dex_flex` in pref.ini, off by default. Requires scrcpy 4.0 or later.
+
+### Fixed
+- Documentation: **Lock aspect ratio** and **Window fit** apply to DeX windows as well as mirror windows, as they have since 1.1.26. The 1.1.26 entry and the README said mirror windows only.
+
 ## 1.1.47
 
 ### Fixed
