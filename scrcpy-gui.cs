@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.49";
+        public const string GuiVersion = "1.1.50";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -2369,9 +2369,27 @@ namespace ScrcpyGui
             menu.Items.Add("Edit IP", null, delegate (object s, EventArgs a) { BmBeginEdit(1); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Delete", null, delegate (object s, EventArgs a) { OnBmRemove(s, a); });
+            int rowItemCount = menu.Items.Count;
+            // Empty-space menu: list-wide actions, same handlers as the buttons.
+            menu.Items.Add("Mirror all", null, delegate (object s, EventArgs a) { OnConnectAll(s, a); });
+            menu.Items.Add("Add", null, delegate (object s, EventArgs a) { OnBmAdd(s, a); });
+            var miDevices = new ToolStripMenuItem("Devices");
+            miDevices.Click += delegate { tgSide.Checked = !tgSide.Checked; };
+            menu.Items.Add(miDevices);
+            menu.Items.Add("Refresh", null, delegate (object s, EventArgs a) { RefreshAll(); });
             menu.Opening += delegate (object s, System.ComponentModel.CancelEventArgs a)
             {
-                if (lvBookmarks.SelectedItems.Count == 0) a.Cancel = true;
+                // A row under the cursor gets the bookmark actions; empty space
+                // gets the list actions. Opened from the keyboard (cursor
+                // elsewhere), the current selection decides.
+                Point pt = lvBookmarks.PointToClient(Cursor.Position);
+                bool onRow = lvBookmarks.ClientRectangle.Contains(pt)
+                    ? lvBookmarks.GetItemAt(pt.X, pt.Y) != null
+                    : lvBookmarks.SelectedItems.Count > 0;
+                if (!onRow) lvBookmarks.SelectedItems.Clear();
+                for (int i = 0; i < menu.Items.Count; i++)
+                    menu.Items[i].Visible = (i < rowItemCount) == onRow;
+                miDevices.Checked = tgSide.Checked;
             };
             lvBookmarks.ContextMenuStrip = menu;
         }

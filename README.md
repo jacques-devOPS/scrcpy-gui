@@ -1,4 +1,4 @@
-# scrcpy GUI v1.1.49
+# scrcpy GUI v1.1.50
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 
@@ -60,7 +60,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Mirror** — double-click a device row (USB or WiFi) to open a mirror. Green IP → wireless adb. Red IP → USB cable required.
 
-**Bookmarks** — the main window. Double-click an entry to connect and mirror. Right-click to mirror, open DeX, rename, change IP, or delete. To add one, open the Devices panel and drag a device row across, or select it and click Bookmark.
+**Bookmarks** — the main window. Double-click an entry to connect and mirror. Right-click an entry to mirror, open DeX, rename, change IP, or delete; right-click empty space for Mirror all, Add, Devices and Refresh. To add one, open the Devices panel and drag a device row across, or select it and click Bookmark.
 
 **DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device.
 
@@ -75,6 +75,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 - **Double-click device** — launch mirror
 - **Drag device row** → Bookmarks panel — save as bookmark
 - **Right-click bookmark** — Mirror, DeX, edit name or IP, Delete (serial and model come from the device)
+- **Right-click empty space in Bookmarks** — Mirror all, Add, Devices (opens or closes the panel), Refresh
 - **Devices >> toggle** — slide out the devices and sessions panel
 
 ## Files

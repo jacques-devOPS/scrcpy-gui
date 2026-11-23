@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.50
+
+### Added
+- Right-clicking empty space in the Bookmarks list opens a menu with **Mirror all**, **Add**, **Devices** (opens or closes the device panel, ticked while open) and **Refresh**. Right-clicking a bookmark still shows the bookmark menu. A right-click on empty space clears the selection, so no action runs on a bookmark that is out of sight.
+
 ## 1.1.49
 
 ### Fixed
