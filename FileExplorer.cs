@@ -325,6 +325,14 @@ namespace ScrcpyGui
             {
                 var paths = SelectedDevPaths();
                 if (paths.Count == 0) return;
+                if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+                {
+                    // The drop-to-file-manager trick watches every drive root
+                    // recursively. On Linux that is the whole filesystem, so
+                    // drags stay inside this window: drop on the local pane.
+                    lvDev.DoDragDrop(new DataObject("dev-paths", paths), DragDropEffects.Copy);
+                    return;
+                }
                 var sizes = DevSizesFor(paths);
                 string marker;
                 try { marker = MakeDropMarker(); }

@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.50";
+        public const string GuiVersion = "1.1.51";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -139,6 +139,15 @@ namespace ScrcpyGui
         Button btnConnectAll, btnBmDex, btnBmAdd;
         System.Windows.Forms.Timer saveFlashTimer;
         string pendingStatus;   // UI thread only
+        // Concurrency guards, UI thread only. One launch-type operation at a
+        // time; kills may run alongside it. Refreshes never overlap: a refresh
+        // asked for while one runs is merged into one more pass afterwards.
+        bool opBusy;
+        string opWhat;
+        int bgOps;
+        bool refreshing, refreshAgain;
+        // bookmarks.txt is read and written from the UI and worker threads.
+        readonly object bmLock = new object();
         TextBox bmEditBox;
         ListViewItem bmEditItem;
         int bmEditCol;
@@ -1005,6 +1014,15 @@ namespace ScrcpyGui
             }
             // Windows locks a running scrcpy.exe: overwriting it mid-session
             // fails part-way and can leave a mixed install. Refuse, never kill.
+            // The update stops the adb server, which would break any transfer
+            // running in a Files window.
+            foreach (Form f in Application.OpenForms)
+                if (f is FileExplorerForm)
+                {
+                    MessageBox.Show("Close the Files windows before updating.\r\n\r\nNothing was changed.",
+                        "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
             int open = Process.GetProcessesByName("scrcpy").Length;
             if (open > 0)
             {
@@ -1285,7 +1303,10 @@ namespace ScrcpyGui
         {
             if (!Reachable(ip)) return 3;
             if (TcpConnect(ip + ":" + Port)) return 0;
-            if (ScrcpyProcs().Length == 0)
+            // Restart the adb server only when it no longer answers. A restart
+            // drops every other wireless connection and any file transfer in
+            // progress, so a merely refused connect must not trigger it.
+            if (Adb("devices") == null)
             {
                 Adb("kill-server");
                 Adb("start-server");
@@ -1596,10 +1617,18 @@ namespace ScrcpyGui
         // window geometry is keyed on (see GeomKey).
         List<string[]> BmLoad()
         {
+            lock (bmLock) { return BmLoadLocked(); }
+        }
+
+        List<string[]> BmLoadLocked()
+        {
             var list = new List<string[]>();
             string path = Path.Combine(baseDir, BmFile);
             if (!File.Exists(path)) return list;
-            foreach (string raw in File.ReadAllLines(path))
+            string[] lines;
+            try { lines = File.ReadAllLines(path); }
+            catch (IOException ex) { LogLine("Could not read " + BmFile + ": " + ex.Message); return list; }
+            foreach (string raw in lines)
             {
                 string[] p = raw.Trim().Split(new char[] { '|' });
                 if (p.Length >= 2 && p[0].Length > 0 && p[1].Length > 0)
@@ -1622,7 +1651,43 @@ namespace ScrcpyGui
                 else if (model.Length > 0) line += "|" + model;
                 sb.AppendLine(line);
             }
-            File.WriteAllText(Path.Combine(baseDir, BmFile), sb.ToString());
+            // Written to a temp file and swapped in, so a crash or a full disk
+            // never leaves a half-written bookmarks.txt. Retried briefly: an
+            // antivirus scan can hold the file for a moment.
+            string path = Path.Combine(baseDir, BmFile);
+            string tmp = path + ".tmp";
+            lock (bmLock)
+            {
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        File.WriteAllText(tmp, sb.ToString());
+                        if (File.Exists(path)) File.Replace(tmp, path, null);
+                        else File.Move(tmp, path);
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (attempt < 2 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(150); continue; }
+                        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                        LogLine("Could not save " + BmFile + ": " + ex.Message);
+                        return;
+                    }
+                }
+            }
+        }
+
+        // Read-modify-write as one step, so a worker updating models/serials
+        // cannot overwrite a rename made a moment earlier, or the reverse.
+        List<string[]> BmUpdate(Func<List<string[]>, bool> change)
+        {
+            lock (bmLock)
+            {
+                var list = BmLoadLocked();
+                if (change(list)) BmSave(list);
+                return list;
+            }
         }
 
         // Letters, digits, dash and spaces. '|' is the file delimiter and
@@ -1728,6 +1793,18 @@ namespace ScrcpyGui
         void RunBg(string what, Func<string> work, bool refreshAfter)
         {
             if (!depsReady) { AppendOutput("Dependencies not ready.\r\n"); return; }
+            // Kills always run. Anything else waits for the current launch or
+            // connect: two at once open duplicate windows and race on adb.
+            bool exclusive = !what.StartsWith("kill");
+            if (exclusive && opBusy)
+            {
+                string m = "Busy: " + opWhat + " is still running. Try again when it finishes.";
+                AppendOutput(m + "\r\n");
+                lblStatus.Text = m;
+                return;
+            }
+            if (exclusive) { opBusy = true; opWhat = what; }
+            bgOps++;
             SetBusy(true, what);
             var t = new Thread(delegate ()
             {
@@ -1744,8 +1821,10 @@ namespace ScrcpyGui
                 {
                     BeginInvoke(new Action(delegate ()
                     {
+                        bgOps--;
+                        if (exclusive) { opBusy = false; opWhat = null; }
                         AppendOutput("> " + what + "\r\n" + msg.Replace("\n", "\r\n").Trim() + "\r\n");
-                        SetBusy(false, "");
+                        ShowIdleOrBusy();
                         if (refreshAfter) RefreshAll();
                     }));
                 }
@@ -1753,6 +1832,15 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // Status after one of several overlapping operations ends: still busy
+        // if another is running, else the idle text (keeping a failure note).
+        void ShowIdleOrBusy()
+        {
+            if (bgOps > 0) { lblStatus.Text = "Running: " + (opWhat ?? "kill"); UseWaitCursor = true; }
+            else if (refreshing) { lblStatus.Text = "Running: refresh"; UseWaitCursor = true; }
+            else { lblStatus.Text = pendingStatus ?? "Ready"; UseWaitCursor = false; }
         }
 
         void SetBusy(bool busy, string what)
@@ -1808,6 +1896,9 @@ namespace ScrcpyGui
         void RefreshAll()
         {
             if (!depsReady) return;
+            if (refreshing) { refreshAgain = true; return; }
+            refreshing = true;
+            refreshAgain = false;
             SetBusy(true, "refresh");
             var t = new Thread(delegate ()
             {
@@ -1818,13 +1909,15 @@ namespace ScrcpyGui
                 var wifi = new List<string[]>();
                 List<string[]> bms, sess;
                 try { ListDevices(usb, wifi); } catch { }
+                var geomMoves = new List<string[]>();   // { oldKey, newKey }
+                lock (bmLock)
+                {
                 bms = BmLoad();
                 // Name and IP belong to the user; model and serial belong to
                 // the device. Whenever a device is connected at a bookmarked IP,
                 // adb's values replace what is stored - so the serial column
                 // always shows which physical phone actually answers there.
                 bool bmDirty = false;
-                var geomMoves = new List<string[]>();   // { oldKey, newKey }
                 foreach (var b in bms)
                 {
                     string liveModel = null, liveSerial = null;
@@ -1847,6 +1940,7 @@ namespace ScrcpyGui
                     }
                 }
                 if (bmDirty) BmSave(bms);
+                }
                 sess = Sessions();
                 var probeIps = new List<string>();
                 foreach (var u in usb) probeIps.Add(u[2]);
@@ -1858,6 +1952,8 @@ namespace ScrcpyGui
                 for (int i = 0; i < wifi.Count; i++) wifiOk.Add(reach[usb.Count + i]);
                 BeginInvoke(new Action(delegate ()
                 {
+                    try
+                    {
                     // Layout moves run here, on the UI thread, where the
                     // layout table is otherwise edited.
                     bool geomDirty = false;
@@ -1899,7 +1995,8 @@ namespace ScrcpyGui
                     lvSessions.Items.Clear();
                     foreach (var s in sess) lvSessions.Items.Add(new ListViewItem(new string[] { s[0], s[1] }));
                     UpdateAdbStatus();
-                    SetBusy(false, "");
+                    }
+                    finally { EndRefresh(); }
                 }));
                 }
                 catch (Exception ex)
@@ -1909,7 +2006,7 @@ namespace ScrcpyGui
                         BeginInvoke(new Action(delegate ()
                         {
                             AppendOutput("Refresh failed: " + ex.Message + "\r\n");
-                            SetBusy(false, "");
+                            EndRefresh();
                         }));
                     }
                     catch { }
@@ -1917,6 +2014,14 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // UI thread. Runs the merged follow-up pass if one was asked for.
+        void EndRefresh()
+        {
+            refreshing = false;
+            ShowIdleOrBusy();
+            if (refreshAgain) { refreshAgain = false; RefreshAll(); }
         }
 
         // Bookmarks come from a local file and depend on nothing else, so they
@@ -2074,12 +2179,18 @@ namespace ScrcpyGui
                 AppendOutput("Reaching " + serial + " ...\r\n");
                 var t = new Thread(delegate ()
                 {
-                    Adb("connect " + serial);
-                    if (!DeviceListed(serial) && usbSerial.Length > 0 && DeviceListed(usbSerial))
-                        serial = usbSerial;
-                    bool ok = DeviceListed(serial);
+                    bool ok = false;
+                    try
+                    {
+                        Adb("connect " + serial);
+                        if (!DeviceListed(serial) && usbSerial.Length > 0 && DeviceListed(usbSerial))
+                            serial = usbSerial;
+                        ok = DeviceListed(serial);
+                    }
+                    catch { }
                     string finalSerial = serial;
-                    BeginInvoke(new Action(delegate
+                    if (IsDisposed || !IsHandleCreated) return;
+                    try { BeginInvoke(new Action(delegate
                     {
                         AppendOutput(ok
                             ? "Files: " + bmLabel + " via " + finalSerial + "\r\n"
@@ -2088,7 +2199,8 @@ namespace ScrcpyGui
                               ". The browser opens but listings will fail until adb connects.\r\n");
                         var bmForm = new FileExplorerForm(adbPath, finalSerial, bmLabel);
                         bmForm.Show(this);
-                    }));
+                    })); }
+                    catch { }
                 });
                 t.IsBackground = true;
                 t.Start();
@@ -2106,15 +2218,10 @@ namespace ScrcpyGui
         // adb devices: is this serial listed and in "device" state?
         bool DeviceListed(string serial)
         {
-            using (var sr = new StringReader(Adb("devices")))
-            {
-                string line;
-                while ((line = sr.ReadLine()) != null)
-                {
-                    line = line.Trim();
-                    if (line.StartsWith(serial) && line.EndsWith("device")) return true;
-                }
-            }
+            // adb returns null on a timeout; exact serial match, so a short
+            // serial cannot match a longer one that starts with it.
+            foreach (string sn in ConnectedSerials())
+                if (sn == serial) return true;
             return false;
         }
 
@@ -2442,10 +2549,16 @@ namespace ScrcpyGui
                     {
                         if (u[2].Length > 0 && u[2] != ip)
                         {
-                            foreach (var b in bms)
-                                if (string.Equals(b[0], name, StringComparison.OrdinalIgnoreCase)) b[1] = u[2];
-                            BmSave(bms);
-                            log.AppendLine("Bookmark IP was stale - updated to " + u[2] + ".");
+                            string newIp = u[2];
+                            BmUpdate(delegate (List<string[]> l)
+                            {
+                                bool changed = false;
+                                foreach (var b in l)
+                                    if (string.Equals(b[0], name, StringComparison.OrdinalIgnoreCase) && b[1] != newIp)
+                                    { b[1] = newIp; changed = true; }
+                                return changed;
+                            });
+                            log.AppendLine("Bookmark IP was stale - updated to " + newIp + ".");
                         }
                         log.AppendLine("Using the USB cable instead (serial " + u[0] + ").");
                         return u[0];

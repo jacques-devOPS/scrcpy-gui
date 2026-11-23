@@ -8,6 +8,18 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.51
+
+### Fixed
+- Opening Files from a bookmark could crash the app when adb did not answer in time.
+- A refused wireless connect restarted the adb server whenever no mirror window was open. That dropped every other wireless connection and any file transfer in progress. The server is now restarted only when it has stopped answering.
+- Updating scrcpy stopped the adb server under a running file transfer. The update now asks for the Files windows to be closed first.
+- Starting a launch or connect while another was still running (a second Mirror all, a double double-click) opened duplicate windows. The second request is now refused with a "Busy" note; kills still run at any time.
+- Overlapping refreshes no longer run side by side: one asked for during a refresh becomes a single follow-up pass.
+- `bookmarks.txt` is written to a temporary file and swapped in, under a lock, and retried briefly if another program holds it. A background refresh can no longer overwrite a rename made at the same moment, and a failed save is reported instead of crashing.
+- A device serial could match a longer serial that starts with it.
+- Linux: dragging from the device pane no longer watches the whole filesystem for the drop. Drags stay inside the Files window (drop on the local pane).
+
 ## 1.1.50
 
 ### Added
