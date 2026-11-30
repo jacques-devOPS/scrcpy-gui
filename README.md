@@ -2,7 +2,7 @@
 
 A user interface wrapper for [scrcpy](https://github.com/Genymobile/scrcpy) — mirror and control Android devices from Windows, or from Linux with Mono, without touching a command line.
 
-Created by **Jacques Sabah**, with interface design input from **Sam Trindade**. The code is LLM-generated — see [AI-generated code](#ai-generated-code). Free and open source under the [MIT licence](LICENSE).
+The code is LLM-generated — see [AI-generated code](#ai-generated-code). Free and open source under the [MIT licence](LICENSE).
 
 ## Features
 
