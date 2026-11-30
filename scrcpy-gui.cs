@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.51";
+        public const string GuiVersion = "1.1.52";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -104,11 +104,12 @@ namespace ScrcpyGui
         const string PrefFile = "pref.ini";
         readonly object prefLock = new object();
         // cached pref values - safe to read from background threads
-        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox", prefForwardClicks = "0", prefDexFlex = "0";
+        string prefUseConsole = "0", prefRes = "1920x1080", prefDpi = "160", prefMode = "default", prefAudio = "0", prefUpdateCheck = "", prefAspectLock = "1", prefRenderFit = "letterbox", prefForwardClicks = "0", prefDexFlex = "0", prefHwDec = "1";
         volatile bool audioOnCached = false;   // audio stays on the phone unless enabled
         // Window sizing, both read at launch from background threads.
         volatile bool aspectLockCached = true;
         volatile bool forwardClicksCached = false;   // right/middle click go to the device
+        volatile bool hwDecCached = true;            // scrcpy 5.0+ GPU decoding (its default)
         volatile string renderFitCached = "letterbox";
         const string BmFile = "bookmarks.txt";
         const string FallbackVer = "v3.3.4";
@@ -151,7 +152,7 @@ namespace ScrcpyGui
         TextBox bmEditBox;
         ListViewItem bmEditItem;
         int bmEditCol;
-        CheckBox chkConsole, chkAudio, chkLockAspect, chkForwardClicks, chkDexFlex;
+        CheckBox chkConsole, chkAudio, chkLockAspect, chkForwardClicks, chkDexFlex, chkHwDec;
         RadioButton rbFitLetterbox, rbFitStretched, rbFitUnscaled;
         Button tgConsole;
         bool consoleOpen;
@@ -409,13 +410,13 @@ namespace ScrcpyGui
 
             gbSet = MakeGroup("Settings (pref.ini)");
             gbSet.Dock = DockStyle.Top;
-            gbSet.Height = 292;
-            var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8 };
+            gbSet.Height = 322;
+            var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9 };
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
             // Fixed row heights; the last row takes any slack, with its buttons
             // anchored to the top so they stay level with each other.
-            for (int r = 0; r < 7; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            for (int r = 0; r < 8; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             setPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkConsole = new CheckBox { Text = "Show scrcpy console", Dock = DockStyle.Fill };
             // Both writable: pick a preset or type anything (WxH / integer dpi).
@@ -460,10 +461,15 @@ namespace ScrcpyGui
             chkDexFlex = new CheckBox { Text = "Flex DeX display (resizes with window)", Dock = DockStyle.Fill };
             setPanel.Controls.Add(chkDexFlex, 0, 6);
             setPanel.SetColumnSpan(chkDexFlex, 2);
+            // Hardware decoding (scrcpy 5.0+). On passes nothing (scrcpy's own
+            // --hwdec=auto); off forces software decoding, --hwdec=disabled.
+            chkHwDec = new CheckBox { Text = "Hardware decoding (GPU)", Dock = DockStyle.Fill, Checked = true };
+            setPanel.Controls.Add(chkHwDec, 0, 7);
+            setPanel.SetColumnSpan(chkHwDec, 2);
             btnCheckUpdate = new Button { Text = "Check for scrcpy updates", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
             btnSaveSettings.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            setPanel.Controls.Add(btnCheckUpdate, 1, 7);
-            setPanel.Controls.Add(btnSaveSettings, 0, 7);
+            setPanel.Controls.Add(btnCheckUpdate, 1, 8);
+            setPanel.Controls.Add(btnSaveSettings, 0, 8);
             gbSet.Controls.Add(setPanel);
 
             // Tabs instead of stacking: bookmarks get the full column height,
@@ -1407,7 +1413,8 @@ namespace ScrcpyGui
             string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
                             + (renderFitCached == "letterbox" ? "" : "--render-fit=" + renderFitCached + " ");
             string clickFlag = forwardClicksCached ? "--mouse-bind=++++:bhsn " : "";
-            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + clickFlag + (extraArgs ?? "");
+            string hwdecFlag = hwDecCached ? "" : "--hwdec=disabled ";
+            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + clickFlag + hwdecFlag + (extraArgs ?? "");
             var psi = new ProcessStartInfo
             {
                 FileName = scrcpyPath, Arguments = args.Trim(), WorkingDirectory = baseDir
@@ -2843,6 +2850,7 @@ namespace ScrcpyGui
                         else if (kl == "render_fit") prefRenderFit = v;
                         else if (kl == "forward_clicks") prefForwardClicks = v;
                         else if (kl == "dex_flex") prefDexFlex = v;
+                        else if (kl == "hwdec") prefHwDec = v;
                         else if (kl == "update_check") prefUpdateCheck = v;
                     }
                     else if (sec == "last")
@@ -2873,6 +2881,9 @@ namespace ScrcpyGui
             forwardClicksCached = chkForwardClicks.Checked;
             chkForwardClicks.CheckedChanged += delegate { forwardClicksCached = chkForwardClicks.Checked; };
             chkDexFlex.Checked = prefDexFlex == "1";
+            chkHwDec.Checked = prefHwDec != "0";
+            hwDecCached = chkHwDec.Checked;
+            chkHwDec.CheckedChanged += delegate { hwDecCached = chkHwDec.Checked; };
             if (prefRenderFit == "stretched") rbFitStretched.Checked = true;
             else if (prefRenderFit == "unscaled") rbFitUnscaled.Checked = true;
             else rbFitLetterbox.Checked = true;
@@ -2903,6 +2914,7 @@ namespace ScrcpyGui
                 sb.AppendLine("render_fit=" + prefRenderFit);
                 sb.AppendLine("forward_clicks=" + prefForwardClicks);
                 sb.AppendLine("dex_flex=" + prefDexFlex);
+                sb.AppendLine("hwdec=" + prefHwDec);
                 sb.AppendLine("update_check=" + prefUpdateCheck);
                 sb.AppendLine("[last]");
                 sb.AppendLine("label=" + (lastLabel ?? ""));
@@ -2937,6 +2949,7 @@ namespace ScrcpyGui
             prefAspectLock = chkLockAspect.Checked ? "1" : "0";
             prefForwardClicks = chkForwardClicks.Checked ? "1" : "0";
             prefDexFlex = chkDexFlex.Checked ? "1" : "0";
+            prefHwDec = chkHwDec.Checked ? "1" : "0";
             prefRenderFit = SelectedRenderFit();
             WritePref();
             AppendOutput("Settings saved to pref.ini.\r\n");

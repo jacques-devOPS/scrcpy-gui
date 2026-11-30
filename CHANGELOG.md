@@ -8,6 +8,14 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.52
+
+### Added
+- **Hardware decoding (GPU)** setting, ticked by default. Ticked passes nothing, so scrcpy keeps its own default (`--hwdec=auto`, D3D11VA on Windows). Unticked launches mirror and DeX windows with `--hwdec=disabled` (software decoding), for systems where scrcpy 5.0's hardware decoding adds latency or shows a gray window. Persisted as `hwdec` in pref.ini. Unticking needs scrcpy 5.0 or later.
+
+### Changed
+- **Refresh** is now the first item in the Bookmarks empty-space menu.
+
 ## 1.1.51
 
 ### Fixed

@@ -14,7 +14,7 @@ Created by **Jacques Sabah**, with interface design input from **Sam Trindade**.
 - **Sessions** — live list of running scrcpy windows with kill controls (selected / all for device / all windows).
 - **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with **Files** in a bookmark's right-click menu.
 - **Window geometry** — "Save layout" in the main window records the position and size of every open mirror at once, and restores them on the next launch.
-- **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding, flex DeX display).
+- **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding, flex DeX display, hardware decoding).
 - **scrcpy updates** — on Windows, monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open. On Linux, use your package manager for scrcpy/adb updates.
 - **Portable files** — `bookmarks.txt` and `pref.ini` are plain text, shared with the command-line tooling and Windows Dashboard if you keep them.
 - **Minimal footprint** — standalone .exe, no installer. Windows uses .NET Framework 4.5+ (built-in on Win10/11); Linux uses Mono.
@@ -60,7 +60,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Mirror** — double-click a device row (USB or WiFi) to open a mirror. Green IP → wireless adb. Red IP → USB cable required.
 
-**Bookmarks** — the main window. Double-click an entry to connect and mirror. Right-click an entry to mirror, open DeX, rename, change IP, or delete; right-click empty space for Mirror all, Add, Devices and Refresh. To add one, open the Devices panel and drag a device row across, or select it and click Bookmark.
+**Bookmarks** — the main window. Double-click an entry to connect and mirror. Right-click an entry to mirror, open DeX, rename, change IP, or delete; right-click empty space for Refresh, Mirror all, Add and Devices. To add one, open the Devices panel and drag a device row across, or select it and click Bookmark.
 
 **DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device.
 
@@ -68,14 +68,14 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Console** — toggle on/off with the "Console v" button at the right of the bookmark button row. Hiding it shrinks the window rather than stretching the other panels, for a compact view.
 
-**Settings** — Session mode (default / no-timeout / screen-off), DeX resolution and DPI (separate fields: pick a preset or type any value), audio routing (off by default: sound stays on the phone), console visibility. **Lock aspect ratio** and **Window fit** (Letterbox, Stretched, Unscaled) control how mirror and DeX windows resize — these need scrcpy 4.0 or later, and add nothing to the command line while left at their defaults. **Flex DeX display** makes the DeX virtual display itself resize with its window (`--flex-display`), so the content always fills the window; the DeX resolution becomes the starting size. Needs scrcpy 4.0 or later; off by default. **Forward all mouse clicks** sends right and middle clicks to the device (useful for remote-desktop apps such as aRDP) instead of mapping them to BACK and HOME; Shift+right-click and Shift+middle-click still do BACK and HOME. Needs scrcpy 2.5 or later; off by default. Hit Save to persist. **Check for scrcpy updates** compares the installed scrcpy with the latest release and offers the update.
+**Settings** — Session mode (default / no-timeout / screen-off), DeX resolution and DPI (separate fields: pick a preset or type any value), audio routing (off by default: sound stays on the phone), console visibility. **Lock aspect ratio** and **Window fit** (Letterbox, Stretched, Unscaled) control how mirror and DeX windows resize — these need scrcpy 4.0 or later, and add nothing to the command line while left at their defaults. **Flex DeX display** makes the DeX virtual display itself resize with its window (`--flex-display`), so the content always fills the window; the DeX resolution becomes the starting size. Needs scrcpy 4.0 or later; off by default. **Forward all mouse clicks** sends right and middle clicks to the device (useful for remote-desktop apps such as aRDP) instead of mapping them to BACK and HOME; Shift+right-click and Shift+middle-click still do BACK and HOME. Needs scrcpy 2.5 or later; off by default. **Hardware decoding (GPU)** is on by default and passes nothing, leaving scrcpy's own choice (`--hwdec=auto`); untick it to force software decoding (`--hwdec=disabled`) if mirroring lags or the window stays gray. Unticking needs scrcpy 5.0 or later. Hit Save to persist. **Check for scrcpy updates** compares the installed scrcpy with the latest release and offers the update.
 
 ## Keyboard & Mouse
 
 - **Double-click device** — launch mirror
 - **Drag device row** → Bookmarks panel — save as bookmark
 - **Right-click bookmark** — Mirror, DeX, edit name or IP, Delete (serial and model come from the device)
-- **Right-click empty space in Bookmarks** — Mirror all, Add, Devices (opens or closes the panel), Refresh
+- **Right-click empty space in Bookmarks** — Refresh, Mirror all, Add, Devices (opens or closes the panel)
 - **Devices >> toggle** — slide out the devices and sessions panel
 
 ## Files
@@ -92,7 +92,7 @@ Both are created on first run with defaults and can be backed up or shared.
 
 **Mirror won't launch** — check the Console for error details. Common causes: adb server wedged (hit "Restart adb"), phone doesn't allow USB debugging, or scrcpy/adb download failed (check internet).
 
-**Mirror or DeX window never appears** — the status line reports when scrcpy closes straight after launch. The usual cause is an option the installed scrcpy does not know (Flex DeX display, Window fit and Lock aspect ratio need scrcpy 4.0). Tick **Show scrcpy console** in Settings and launch again to read scrcpy's own message.
+**Mirror or DeX window never appears** — the status line reports when scrcpy closes straight after launch. The usual cause is an option the installed scrcpy does not know (Flex DeX display, Window fit and Lock aspect ratio need scrcpy 4.0; unticking Hardware decoding needs scrcpy 5.0). Tick **Show scrcpy console** in Settings and launch again to read scrcpy's own message.
 
 **Window geometry not saving** — position the mirror windows, then click **Save layout** in the main window. It records every open mirror at once.
 
