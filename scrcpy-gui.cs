@@ -2478,12 +2478,12 @@ namespace ScrcpyGui
             menu.Items.Add("Delete", null, delegate (object s, EventArgs a) { OnBmRemove(s, a); });
             int rowItemCount = menu.Items.Count;
             // Empty-space menu: list-wide actions, same handlers as the buttons.
+            menu.Items.Add("Refresh", null, delegate (object s, EventArgs a) { RefreshAll(); });
             menu.Items.Add("Mirror all", null, delegate (object s, EventArgs a) { OnConnectAll(s, a); });
             menu.Items.Add("Add", null, delegate (object s, EventArgs a) { OnBmAdd(s, a); });
             var miDevices = new ToolStripMenuItem("Devices");
             miDevices.Click += delegate { tgSide.Checked = !tgSide.Checked; };
             menu.Items.Add(miDevices);
-            menu.Items.Add("Refresh", null, delegate (object s, EventArgs a) { RefreshAll(); });
             menu.Opening += delegate (object s, System.ComponentModel.CancelEventArgs a)
             {
                 // A row under the cursor gets the bookmark actions; empty space
