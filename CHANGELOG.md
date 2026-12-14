@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.53
+
+### Added
+- **Crop...** in the bookmark right-click menu. Takes a screenshot of the phone (`adb exec-out screencap -p`, with `-d <id>` for the screen behind display 0 on phones with several screens, such as foldables), the region is dragged on it (Shift keeps the screen's aspect ratio, i.e. a zoom), and mirror windows for that device launch with `--crop=W:H:X:Y`. Saved per device in a new `[crop]` section of pref.ini, under the same key as the window layout, and moved with it when a bookmark gains its serial. OK reopens the mirror on the region; Reset clears it. Mirror only: DeX and virtual displays are not cropped. Refused while the phone is rotated, since `--crop` uses the natural orientation.
+
 ## 1.1.52
 
 ### Added
