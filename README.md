@@ -62,6 +62,8 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Bookmarks** — the main window. Double-click an entry to connect and mirror. Right-click an entry to mirror, open DeX, rename, change IP, or delete; right-click empty space for Refresh, Mirror all, Add and Devices. To add one, open the Devices panel and drag a device row across, or select it and click Bookmark.
 
+**Crop** — right-click a bookmark, Crop... The GUI takes a still of the phone screen; drag the region to keep (hold Shift to keep the screen's shape, which is a zoom with no black bars). OK saves it for that device and reopens the mirror on that region; Reset goes back to full screen. scrcpy fixes the crop when it starts, so each change reopens the window. The phone must be in its normal orientation (portrait for a phone) when the still is taken.
+
 **DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device.
 
 **Active sessions** — in the Devices panel: shows live scrcpy windows, with Kill selected / all for device / all windows.
@@ -74,7 +76,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 - **Double-click device** — launch mirror
 - **Drag device row** → Bookmarks panel — save as bookmark
-- **Right-click bookmark** — Mirror, DeX, edit name or IP, Delete (serial and model come from the device)
+- **Right-click bookmark** — Mirror, Crop, DeX, edit name or IP, Delete (serial and model come from the device)
 - **Right-click empty space in Bookmarks** — Refresh, Mirror all, Add, Devices (opens or closes the panel)
 - **Devices >> toggle** — slide out the devices and sessions panel
 

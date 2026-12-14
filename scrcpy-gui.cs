@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.52";
+        public const string GuiVersion = "1.1.53";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -194,6 +194,8 @@ namespace ScrcpyGui
 
         // Per-device saved mirror geometry (label -> scrcpy --window-* flags).
         Dictionary<string, string> mirrorGeom = new Dictionary<string, string>();
+        // Per-device mirror crop, same key as the geometry (W:H:X:Y, device pixels).
+        Dictionary<string, string> mirrorCrop = new Dictionary<string, string>();
 
         [STAThread]
         public static void Main()
@@ -1403,18 +1405,20 @@ namespace ScrcpyGui
         {
             string title = "[" + label + "] " + role;
             string geomFlags = "";
+            string cropFlag = "";
             string gk = GeomKey(label);
             if (role == "Mirror")
                 lock (prefLock)
                 {
                     if (mirrorGeom.ContainsKey(gk)) geomFlags = mirrorGeom[gk] + " ";
+                    if (mirrorCrop.ContainsKey(gk)) cropFlag = "--crop=" + mirrorCrop[gk] + " ";
                 }
             string audioFlag = audioOnCached ? "" : "--no-audio ";
             string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
                             + (renderFitCached == "letterbox" ? "" : "--render-fit=" + renderFitCached + " ");
             string clickFlag = forwardClicksCached ? "--mouse-bind=++++:bhsn " : "";
             string hwdecFlag = hwDecCached ? "" : "--hwdec=disabled ";
-            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + clickFlag + hwdecFlag + (extraArgs ?? "");
+            string args = "-s \"" + serial + "\" \"--window-title=" + title + "\" " + geomFlags + audioFlag + fitFlags + clickFlag + hwdecFlag + cropFlag + (extraArgs ?? "");
             var psi = new ProcessStartInfo
             {
                 FileName = scrcpyPath, Arguments = args.Trim(), WorkingDirectory = baseDir
@@ -1967,12 +1971,13 @@ namespace ScrcpyGui
                     lock (prefLock)
                     {
                         foreach (var mv in geomMoves)
-                            if (mirrorGeom.ContainsKey(mv[0]) && !mirrorGeom.ContainsKey(mv[1]))
-                            {
-                                mirrorGeom[mv[1]] = mirrorGeom[mv[0]];
-                                mirrorGeom.Remove(mv[0]);
-                                geomDirty = true;
-                            }
+                            foreach (var store in new[] { mirrorGeom, mirrorCrop })
+                                if (store.ContainsKey(mv[0]) && !store.ContainsKey(mv[1]))
+                                {
+                                    store[mv[1]] = store[mv[0]];
+                                    store.Remove(mv[0]);
+                                    geomDirty = true;
+                                }
                     }
                     if (geomDirty) WritePref();
                     lvDevices.Items.Clear();
@@ -2476,6 +2481,7 @@ namespace ScrcpyGui
             // Same two actions as the bookmark buttons. Connecting is a step
             // inside each, not something to do on its own.
             menu.Items.Add("Mirror", null, delegate (object s, EventArgs a) { OnBmConnectMirror(); });
+            menu.Items.Add("Crop...", null, delegate (object s, EventArgs a) { OnBmCrop(); });
             menu.Items.Add("DeX", null, delegate (object s, EventArgs a) { LaunchSelected("VD", true); });
             menu.Items.Add("Files", null, delegate (object s, EventArgs a) { OpenFiles(true); });
             menu.Items.Add(new ToolStripSeparator());
@@ -2862,6 +2868,10 @@ namespace ScrcpyGui
                     {
                         mirrorGeom[k] = v;   // key keeps its case (serial/name)
                     }
+                    else if (sec == "crop")
+                    {
+                        mirrorCrop[k] = v;
+                    }
                 }
             }
             chkConsole.Checked = prefUseConsole == "1";
@@ -2921,6 +2931,8 @@ namespace ScrcpyGui
                 sb.AppendLine("ip=" + (lastIp ?? ""));
                 sb.AppendLine("[geometry]");
                 foreach (var kv in mirrorGeom) sb.AppendLine(kv.Key + "=" + kv.Value);
+                sb.AppendLine("[crop]");
+                foreach (var kv in mirrorCrop) sb.AppendLine(kv.Key + "=" + kv.Value);
                 try { File.WriteAllText(Path.Combine(baseDir, PrefFile), sb.ToString()); } catch { }
             }
         }
@@ -2953,6 +2965,138 @@ namespace ScrcpyGui
             prefRenderFit = SelectedRenderFit();
             WritePref();
             AppendOutput("Settings saved to pref.ini.\r\n");
+        }
+
+        // ==================================================== Crop (draw the region on a still)
+        // scrcpy fixes --crop when it starts, so a new region means a new
+        // window. The region is drawn on a screenshot; Shift keeps the phone's
+        // aspect ratio, which is a zoom with no black bars.
+        void OnBmCrop()
+        {
+            if (lvBookmarks.SelectedItems.Count == 0) return;
+            string name = lvBookmarks.SelectedItems[0].SubItems[0].Text;
+            string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
+            RunBg("crop " + name, delegate
+            {
+                var log = new StringBuilder();
+                string serial = ResolveLaunchSerial(name, ip, log);
+                if (serial == null) return log.ToString();
+                byte[] png = AdbBytes("-s \"" + serial + "\" exec-out screencap -p");
+                Image shot = null;
+                try { shot = Image.FromStream(new MemoryStream(png)); } catch { }
+                if (shot == null) return log + "Could not take a screenshot of [" + name + "].";
+                // --crop is in the natural orientation; a rotated still would map wrongly.
+                var m = System.Text.RegularExpressions.Regex.Matches(Adb("-s \"" + serial + "\" shell wm size") ?? "", @"(\d+)x(\d+)");
+                if (m.Count > 0 && shot.Width.ToString() == m[m.Count - 1].Groups[2].Value
+                    && shot.Height.ToString() == m[m.Count - 1].Groups[1].Value && shot.Width != shot.Height)
+                    return log + "[" + name + "] is rotated. Turn it to its normal orientation, then Crop again.";
+                // Shown after this returns: the queued completion clears the busy flag
+                // inside the dialog's message loop, so the relaunch below is allowed.
+                BeginInvoke(new Action(delegate () { CropDialogAndApply(name, shot); }));
+                return log.ToString();
+            }, false);
+        }
+
+        void CropDialogAndApply(string name, Image shot)
+        {
+            string gk = GeomKey(name), cur;
+            lock (prefLock) { mirrorCrop.TryGetValue(gk, out cur); }
+            string res = CropDialog(name, shot, cur);
+            shot.Dispose();
+            if (res == null) return;
+            lock (prefLock) { if (res.Length == 0) mirrorCrop.Remove(gk); else mirrorCrop[gk] = res; }
+            WritePref();
+            AppendOutput("[" + name + "] crop " + (res.Length == 0 ? "cleared" : "set to " + res) + ".\r\n");
+            KillSession(name, "Mirror");
+            OnBmConnectMirror();
+        }
+
+        // Returns "W:H:X:Y" in device pixels, "" for Reset, null for Cancel.
+        string CropDialog(string name, Image shot, string cur)
+        {
+            float k = Math.Min(480f / shot.Width, 720f / shot.Height);
+            var pic = new PictureBox { Left = 10, Top = 10, Width = (int)(shot.Width * k), Height = (int)(shot.Height * k),
+                                       Image = shot, SizeMode = PictureBoxSizeMode.StretchImage, Cursor = Cursors.Cross };
+            Rectangle sel = Rectangle.Empty;   // picture coordinates
+            int[] c = ParseCrop(cur);
+            if (c != null) sel = new Rectangle((int)(c[2] * k), (int)(c[3] * k), (int)(c[0] * k), (int)(c[1] * k));
+            Point start = Point.Empty;
+            bool drag = false;
+            pic.MouseDown += delegate (object s, MouseEventArgs e) { drag = true; start = e.Location; };
+            pic.MouseMove += delegate (object s, MouseEventArgs e)
+            {
+                if (!drag) return;
+                int x = Math.Max(0, Math.Min(e.X, pic.Width)), y = Math.Max(0, Math.Min(e.Y, pic.Height));
+                int w = Math.Abs(x - start.X), h = Math.Abs(y - start.Y);
+                if ((ModifierKeys & Keys.Shift) != 0) h = (int)(w * (float)pic.Height / pic.Width);
+                int left = x < start.X ? start.X - w : start.X, top = y < start.Y ? start.Y - h : start.Y;
+                sel = Rectangle.Intersect(new Rectangle(left, top, w, h), new Rectangle(0, 0, pic.Width, pic.Height));
+                pic.Invalidate();
+            };
+            pic.MouseUp += delegate { drag = false; };
+            pic.Paint += delegate (object s, PaintEventArgs e)
+            {
+                if (sel.Width < 2 || sel.Height < 2) return;
+                using (var dim = new SolidBrush(Color.FromArgb(120, 0, 0, 0)))
+                using (var outside = new Region(new Rectangle(0, 0, pic.Width, pic.Height)))
+                {
+                    outside.Exclude(sel);
+                    e.Graphics.FillRegion(dim, outside);
+                }
+                using (var pen = new Pen(Color.Orange, 2)) e.Graphics.DrawRectangle(pen, sel);
+            };
+            using (var f = new Form())
+            {
+                f.Text = "Crop [" + name + "] - drag a region, Shift keeps the screen shape";
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.MinimizeBox = f.MaximizeBox = false;
+                f.ClientSize = new Size(Math.Max(pic.Width + 20, 300), pic.Height + 55);
+                var ok = new Button { Text = "OK", Left = 10, Top = pic.Height + 20, DialogResult = DialogResult.OK };
+                var reset = new Button { Text = "Reset", Left = 95, Top = pic.Height + 20, DialogResult = DialogResult.Retry };
+                var cancel = new Button { Text = "Cancel", Left = 180, Top = pic.Height + 20, DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { pic, ok, reset, cancel });
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                var r = f.ShowDialog(this);
+                pic.Image = null;
+                if (r == DialogResult.Retry) return "";
+                if (r != DialogResult.OK || sel.Width < 8 || sel.Height < 8) return null;
+                // Device pixels, even sizes (video encoders want them), kept on screen.
+                int cw = Math.Min((int)(sel.Width / k) & ~1, shot.Width), ch = Math.Min((int)(sel.Height / k) & ~1, shot.Height);
+                int cx = Math.Min((int)(sel.X / k), shot.Width - cw), cy = Math.Min((int)(sel.Y / k), shot.Height - ch);
+                return cw + ":" + ch + ":" + cx + ":" + cy;
+            }
+        }
+
+        static int[] ParseCrop(string v)
+        {
+            string[] p = (v ?? "").Split(':');
+            var n = new int[4];
+            for (int i = 0; i < 4; i++) if (p.Length != 4 || !int.TryParse(p[i], out n[i])) return null;
+            return n;
+        }
+
+        // adb output as raw bytes (screencap PNG); RunTool reads text.
+        byte[] AdbBytes(string args)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = adbPath, Arguments = args, WorkingDirectory = baseDir,
+                    UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+                };
+                using (var p = Process.Start(psi))
+                using (var ms = new MemoryStream())
+                {
+                    var copy = p.StandardOutput.BaseStream.CopyToAsync(ms);
+                    if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return null; }
+                    copy.Wait(5000);
+                    return ms.ToArray();
+                }
+            }
+            catch { return null; }
         }
 
         // ==================================================== Input dialog
