@@ -2585,7 +2585,11 @@ namespace ScrcpyGui
         {
             if (lvBookmarks.SelectedItems.Count == 0) return;
             string name = lvBookmarks.SelectedItems[0].SubItems[0].Text;
-            string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
+            MirrorBookmark(name, lvBookmarks.SelectedItems[0].SubItems[1].Text);
+        }
+
+        void MirrorBookmark(string name, string ip)
+        {
             string mode = ModeArgs();
             RunBg("connect+mirror " + name, delegate
             {
@@ -2989,15 +2993,15 @@ namespace ScrcpyGui
                 var m = System.Text.RegularExpressions.Regex.Matches(Adb("-s \"" + serial + "\" shell wm size") ?? "", @"(\d+)x(\d+)");
                 if (m.Count > 0 && shot.Width.ToString() == m[m.Count - 1].Groups[2].Value
                     && shot.Height.ToString() == m[m.Count - 1].Groups[1].Value && shot.Width != shot.Height)
-                    return log + "[" + name + "] is rotated. Turn it to its normal orientation, then Crop again.";
+                { shot.Dispose(); return log + "[" + name + "] is rotated. Turn it to its normal orientation, then Crop again."; }
                 // Shown after this returns: the queued completion clears the busy flag
                 // inside the dialog's message loop, so the relaunch below is allowed.
-                BeginInvoke(new Action(delegate () { CropDialogAndApply(name, shot); }));
+                BeginInvoke(new Action(delegate () { CropDialogAndApply(name, ip, shot); }));
                 return log.ToString();
             }, false);
         }
 
-        void CropDialogAndApply(string name, Image shot)
+        void CropDialogAndApply(string name, string ip, Image shot)
         {
             string gk = GeomKey(name), cur;
             lock (prefLock) { mirrorCrop.TryGetValue(gk, out cur); }
@@ -3008,7 +3012,7 @@ namespace ScrcpyGui
             WritePref();
             AppendOutput("[" + name + "] crop " + (res.Length == 0 ? "cleared" : "set to " + res) + ".\r\n");
             KillSession(name, "Mirror");
-            OnBmConnectMirror();
+            MirrorBookmark(name, ip);
         }
 
         // Returns "W:H:X:Y" in device pixels, "" for Reset, null for Cancel.
@@ -3022,13 +3026,21 @@ namespace ScrcpyGui
             if (c != null) sel = new Rectangle((int)(c[2] * k), (int)(c[3] * k), (int)(c[0] * k), (int)(c[1] * k));
             Point start = Point.Empty;
             bool drag = false;
+            bool drawn = false;
             pic.MouseDown += delegate (object s, MouseEventArgs e) { drag = true; start = e.Location; };
             pic.MouseMove += delegate (object s, MouseEventArgs e)
             {
                 if (!drag) return;
+                drawn = true;
                 int x = Math.Max(0, Math.Min(e.X, pic.Width)), y = Math.Max(0, Math.Min(e.Y, pic.Height));
                 int w = Math.Abs(x - start.X), h = Math.Abs(y - start.Y);
-                if ((ModifierKeys & Keys.Shift) != 0) h = (int)(w * (float)pic.Height / pic.Width);
+                if ((ModifierKeys & Keys.Shift) != 0)
+                {   // screen shape, as large as the mouse allows, never past an edge
+                    float ar = (float)pic.Height / pic.Width;
+                    w = (int)Math.Min(Math.Max(w, h / ar), Math.Min(x < start.X ? start.X : pic.Width - start.X,
+                                                                    (y < start.Y ? start.Y : pic.Height - start.Y) / ar));
+                    h = (int)(w * ar);
+                }
                 int left = x < start.X ? start.X - w : start.X, top = y < start.Y ? start.Y - h : start.Y;
                 sel = Rectangle.Intersect(new Rectangle(left, top, w, h), new Rectangle(0, 0, pic.Width, pic.Height));
                 pic.Invalidate();
@@ -3061,7 +3073,8 @@ namespace ScrcpyGui
                 var r = f.ShowDialog(this);
                 pic.Image = null;
                 if (r == DialogResult.Retry) return "";
-                if (r != DialogResult.OK || sel.Width < 8 || sel.Height < 8) return null;
+                if (r != DialogResult.OK || !drawn) return null;   // nothing new drawn: keep as is
+                if (sel.Width < 8 || sel.Height < 8) { AppendOutput("Crop: region too small, nothing changed.\r\n"); return null; }
                 // Device pixels, even sizes (video encoders want them), kept on screen.
                 int cw = Math.Min((int)(sel.Width / k) & ~1, shot.Width), ch = Math.Min((int)(sel.Height / k) & ~1, shot.Height);
                 int cx = Math.Min((int)(sel.X / k), shot.Width - cw), cy = Math.Min((int)(sel.Y / k), shot.Height - ch);
