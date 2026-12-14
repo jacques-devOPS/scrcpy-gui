@@ -2985,10 +2985,16 @@ namespace ScrcpyGui
                 var log = new StringBuilder();
                 string serial = ResolveLaunchSerial(name, ip, log);
                 if (serial == null) return log.ToString();
-                byte[] png = AdbBytes("-s \"" + serial + "\" exec-out screencap -p");
+                // Several screens (foldables): without -d, screencap writes a warning
+                // ahead of the PNG. Use the screen behind logical display 0, which scrcpy mirrors.
+                var vp = System.Text.RegularExpressions.Regex.Match(Adb("-s \"" + serial + "\" shell dumpsys display") ?? "",
+                                                                    @"displayId=0, uniqueId='local:(\d+)'");
+                byte[] png = AdbBytes("-s \"" + serial + "\" exec-out screencap " + (vp.Success ? "-d " + vp.Groups[1].Value + " " : "") + "-p");
                 Image shot = null;
                 try { shot = Image.FromStream(new MemoryStream(png)); } catch { }
-                if (shot == null) return log + "Could not take a screenshot of [" + name + "].";
+                if (shot == null)
+                    return log + "Could not take a screenshot of [" + name + "]: "
+                         + (png == null ? "no output." : "\"" + Encoding.ASCII.GetString(png, 0, Math.Min(80, png.Length)).Trim() + "\"");
                 // --crop is in the natural orientation; a rotated still would map wrongly.
                 var m = System.Text.RegularExpressions.Regex.Matches(Adb("-s \"" + serial + "\" shell wm size") ?? "", @"(\d+)x(\d+)");
                 if (m.Count > 0 && shot.Width.ToString() == m[m.Count - 1].Groups[2].Value
