@@ -1801,9 +1801,10 @@ namespace ScrcpyGui
         }
 
         // ==================================================== Background op wrapper
-        void RunBg(string what, Func<string> work, bool refreshAfter)
+        // Returns false when the work was refused (dependencies missing, or busy).
+        bool RunBg(string what, Func<string> work, bool refreshAfter)
         {
-            if (!depsReady) { AppendOutput("Dependencies not ready.\r\n"); return; }
+            if (!depsReady) { AppendOutput("Dependencies not ready.\r\n"); return false; }
             // Kills always run. Anything else waits for the current launch or
             // connect: two at once open duplicate windows and race on adb.
             bool exclusive = !what.StartsWith("kill");
@@ -1812,7 +1813,7 @@ namespace ScrcpyGui
                 string m = "Busy: " + opWhat + " is still running. Try again when it finishes.";
                 AppendOutput(m + "\r\n");
                 lblStatus.Text = m;
-                return;
+                return false;
             }
             if (exclusive) { opBusy = true; opWhat = what; }
             bgOps++;
@@ -1843,6 +1844,7 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+            return true;
         }
 
         // Status after one of several overlapping operations ends: still busy
@@ -2183,15 +2185,21 @@ namespace ScrcpyGui
                 string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
                 // Same reach as Mirror (ping first, then USB), on the shared
                 // worker; the window opens at once and shows that it is connecting.
+                // fx is assigned before the Connected callback can run (both on this thread).
                 FileExplorerForm fx = null;
-                if (depsReady && !opBusy) { fx = new FileExplorerForm(adbPath, null, label); fx.Show(this); }
-                RunBg("files " + label, delegate
+                if (RunBg("files " + label, delegate
                 {
                     var log = new StringBuilder();
-                    string sn = ResolveLaunchSerial(label, ip, log);
-                    BeginInvoke(new Action(delegate () { fx.Connected(sn, "Cannot reach " + label + " over WiFi or USB."); }));
+                    string sn = null;
+                    try { sn = ResolveLaunchSerial(label, ip, log); }
+                    finally
+                    {
+                        string[] why = log.ToString().Trim().Split('\n');
+                        BeginInvoke(new Action(delegate () { fx.Connected(sn, why[why.Length - 1].Trim()); }));
+                    }
                     return log + (sn != null ? "Files: " + label + " via " + sn + "." : "");
-                }, false);
+                }, false))
+                { fx = new FileExplorerForm(adbPath, null, label); fx.Show(this); }
                 return;
             }
             else

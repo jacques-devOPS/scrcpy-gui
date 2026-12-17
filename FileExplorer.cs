@@ -129,6 +129,7 @@ namespace ScrcpyGui
     {
         readonly string adbPath;
         string serial;   // null until the main window has reached the phone
+        GroupBox gbDev;  // disabled while serial is null
         readonly string deviceLabel;
         readonly ShellIconCache icons = new ShellIconCache();
 
@@ -192,6 +193,7 @@ namespace ScrcpyGui
                 FillLocalPlaces();
                 FillDevPlaces();
                 NavigateLocal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), true);
+                gbDev.Enabled = serial != null;
                 if (serial != null) NavigateDevice("/sdcard", true);
                 else SetBusy(true, "Connecting to " + deviceLabel + "...");
             };
@@ -211,6 +213,7 @@ namespace ScrcpyGui
             if (IsDisposed) return;
             SetBusy(false, devSerial == null ? error : "");
             serial = devSerial;
+            gbDev.Enabled = serial != null;
             if (serial != null) NavigateDevice("/sdcard", true);
         }
 
@@ -261,7 +264,7 @@ namespace ScrcpyGui
             gbLocal.Controls.Add(tbLocal);
 
             // ---- device pane
-            var gbDev = new GroupBox { Text = "Device: " + deviceLabel, Dock = DockStyle.Fill };
+            gbDev = new GroupBox { Text = "Device: " + deviceLabel, Dock = DockStyle.Fill };
             var tbDev = new Panel { Dock = DockStyle.Top, Height = 30 };
             btnDevBack = NavBtn(tbDev, "<", 4, 26, delegate { DevBack(); });
             btnDevFwd = NavBtn(tbDev, ">", 32, 26, delegate { DevFwd(); });
@@ -1011,7 +1014,7 @@ namespace ScrcpyGui
 
         void StartPush(List<string> localPaths)
         {
-            if (localPaths.Count == 0) return;
+            if (localPaths.Count == 0 || serial == null) return;   // also reached from the local pane
             Enqueue("push", localPaths, CurDevDir(), null);
         }
 
