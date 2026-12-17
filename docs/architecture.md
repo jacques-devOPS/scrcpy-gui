@@ -81,24 +81,25 @@ Five separate pieces of code, each with its own timeout and error handling.
 | `AdbBytes` | scrcpy-gui.cs 3090 | 15 s | raw bytes | `null` | crop screenshot |
 | `LaunchScrcpy` | scrcpy-gui.cs 1404 | none (window stays open) | none | exit code logged if non-zero within 2.5 s | every scrcpy window |
 | `RunAdb` | FileExplorer.cs 1597 | **none** | stdout and stderr separately | exit code; exceptions not caught | Files: `ls`, `mkdir`, `rm`, `stat`, `du` |
-| `RunAdbStream` | FileExplorer.cs 1505 | none; killed by Cancel | live chunks | exit code | Files: `pull`, `push` |
+| `RunAdbStream` | FileExplorer.cs 1505 | none; killed by Cancel | text; its live-chunk callback is always `null` | exit code; exceptions not caught | Files: `pull`, `push` |
 
 ## Windows-only code
 
 | Where | What | On Linux today |
 |---|---|---|
-| scrcpy-gui.cs 177–193 | `user32.dll`: `FindWindow`, `GetWindowRect`, `EnumWindows`, `GetWindowText`, `GetWindowTextLength`, `IsWindowVisible`, `GetWindowThreadProcessId` | `Sessions`, `KillByTitle`, `SaveGeometryFor` return early |
+| scrcpy-gui.cs 177–193 | `user32.dll`: `FindWindow`, `GetWindowRect`, `EnumWindows`, `GetWindowText`, `GetWindowTextLength`, `IsWindowVisible`, `GetWindowThreadProcessId` | `Sessions` and `KillByTitle` return early; `SaveGeometryFor` is never reached (no sessions listed) |
 | scrcpy-gui.cs `ExtractZip` | PowerShell `ZipFile` | not reached: no auto-download on Linux |
 | FileExplorer.cs 36–41 | `shell32.dll` `SHGetFileInfo`, `user32.dll` `DestroyIcon` | no icons |
 | FileExplorer.cs `BuildUi`, `WatchForDrop` | drag to Explorer through drive watchers | drags stay inside the window |
 | FileExplorer.cs `OnLocalActivate` | `Process.Start(file)` opens with the Windows program | untested |
 
-`IsWindows()` is written twice: `MainForm` (647) and `ShellIcon` (49).
+`IsWindows()` is written twice, `MainForm` (647) and `ShellIcon` (49), and a third check is inline in `FileExplorerForm.BuildUi` (341).
 
 ## Threads and shared state
 
 - UI thread owns every control. Work runs on plain `Thread`s; results come back with
-  `BeginInvoke` (main window) or `UI()` (Files).
+  `BeginInvoke` (main window; Files in places) or `UI()` (Files); the Files conflict
+  prompt uses a blocking `Invoke`.
 - `RunBg` allows one launch-type action at a time (`opBusy`, `opWhat`); kills skip the check.
   `RefreshAll` never overlaps: a second request sets `refreshAgain`.
 - Locks: `bmLock` (bookmarks file), `prefLock` (settings, layouts, crops), `xferLock` and
@@ -108,7 +109,8 @@ Five separate pieces of code, each with its own timeout and error handling.
   `renderFitCached`, `useConsoleCached`). Flex, resolution and dpi are read from the controls
   directly (`DexArgs`, on the UI thread).
 - Fixed waits: 0.7 s before the refresh after a launch (`RunBg`), 0.4 s between Mirror all
-  launches, 1 s between IP polls in `Promote` (8 tries), 2.5 s launch watch, 15 s drag-out watch.
+  launches, 1 s between IP polls in `Promote` (8 tries), 2.5 s launch watch, 150 ms `BmSave`
+  retry, 0.4 s Files progress poll, 250 ms `DeleteSoon` retry, 15 s drag-out watch.
 
 ## Found while reading (input for phase 3)
 
@@ -117,7 +119,7 @@ Five separate pieces of code, each with its own timeout and error handling.
 | Never called | `DeviceListed` (2221–2228); `BmAdd(name, ip, model)` overload (1742) |
 | Never reached | `OpenFiles` device-row branch (2182–2187, 2216–2217): only `OpenFiles(true)` is called |
 | Does nothing | `CheckOnly` (836) returns true; `Prompt(label, initial)` is only called with `""` |
-| Duplicated | `IsWindows` (two copies); `Prompt` (one per file); IP checks `IpValid` (Add) and `IPAddress.TryParse` (Edit IP); "`[label] role`" title built in four places |
+| Duplicated | platform check (three copies); `Prompt` (one per file); IP checks `IpValid` (Add) and `IPAddress.TryParse` (Edit IP); "`[label] role`" title built in four places |
 | Empty `catch { }` | 24 in `scrcpy-gui.cs`, 14 in `FileExplorer.cs` |
 | Methods over 60 lines | `BuildUi` 302, `RefreshAll` 124, `OnFormLoad` 101, `LoadPref` 82, `DownloadDeps` 82, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |
 | Stale header | `scrcpy-gui.cs` lines 15–30 describe the batch-file "engine" and "VBS retired" |

@@ -17,7 +17,7 @@ so merging it closes the issue. Method: `CLAUDE.md`.
 
 | Item | Status |
 |---|---|
-| Behaviour list, module map, glossary | #14 (this pull request) |
+| Behaviour list, module map, glossary | #14, PR #15 |
 | Maintainer marks every check in `docs/behaviour.md`; wrong and unsure ones become issues | after merge |
 
 ## Phase 3. Cleanup
