@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.53";
+        public const string GuiVersion = "1.1.54";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -1407,12 +1407,13 @@ namespace ScrcpyGui
             string geomFlags = "";
             string cropFlag = "";
             string gk = GeomKey(label);
-            if (role == "Mirror")
-                lock (prefLock)
-                {
-                    if (mirrorGeom.ContainsKey(gk)) geomFlags = mirrorGeom[gk] + " ";
-                    if (mirrorCrop.ContainsKey(gk)) cropFlag = "--crop=" + mirrorCrop[gk] + " ";
-                }
+            bool mirror = role == "Mirror";
+            lock (prefLock)
+            {
+                string layout;   // one layout for all DeX slots of a device
+                if (mirrorGeom.TryGetValue(mirror ? gk : gk + "|DeX", out layout)) geomFlags = layout + " ";
+                if (mirror && mirrorCrop.ContainsKey(gk)) cropFlag = "--crop=" + mirrorCrop[gk] + " ";
+            }
             string audioFlag = audioOnCached ? "" : "--no-audio ";
             string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
                             + (renderFitCached == "letterbox" ? "" : "--render-fit=" + renderFitCached + " ");
@@ -1461,21 +1462,25 @@ namespace ScrcpyGui
             catch { }
         }
 
-        // Saves the position and size of every open mirror window at once.
+        // Saves the position and size of every open mirror and DeX window at once.
         // Nothing to select: whatever is on screen is what gets remembered.
         void SaveAllGeometry()
         {
             int saved = 0, skipped = 0;
-            foreach (var sess in Sessions())
+            var sessions = Sessions();
+            var dexDone = new HashSet<string>();   // DeX slots share one layout: lowest slot wins
+            sessions.Sort((a, b) => string.CompareOrdinal(a[1], b[1]));   // Mirror, VD1, VD2, VD3
+            foreach (var sess in sessions)
             {
-                if (sess[1] != "Mirror") continue;   // virtual displays have no saved geometry
-                if (!SaveGeometryFor(sess[0])) { skipped++; continue; }
+                if (sess[1] != "Mirror" && dexDone.Contains(sess[0])) continue;
+                if (!SaveGeometryFor(sess[0], sess[1])) { skipped++; continue; }
+                if (sess[1] != "Mirror") dexDone.Add(sess[0]);
                 saved++;
             }
             if (saved == 0 && skipped == 0)
             {
-                AppendOutput("No mirror windows open - nothing to save.\r\n");
-                FlashSave("None open", "Nothing to save - no mirror windows are open.");
+                AppendOutput("No mirror or DeX windows open - nothing to save.\r\n");
+                FlashSave("None open", "Nothing to save - no mirror or DeX windows are open.");
                 return;
             }
             WritePref();
@@ -1505,34 +1510,34 @@ namespace ScrcpyGui
             saveFlashTimer.Start();
         }
 
-        bool SaveGeometryFor(string label)
+        bool SaveGeometryFor(string label, string role)
         {
             if (!IsWindows())
             {
                 AppendOutput("Save layout reads window positions through Windows; not available on Linux yet.\r\n");
                 return false;
             }
-            string title = "[" + label + "] Mirror";
+            string title = "[" + label + "] " + role;
             IntPtr hwnd = FindWindow(null, title);
             RECT r;
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out r))
             {
-                AppendOutput("Could not read the window for [" + label + "].\r\n");
+                AppendOutput("Could not read the window for [" + label + "] " + role + ".\r\n");
                 return false;
             }
             int w = r.Right - r.Left, h = r.Bottom - r.Top;
             if (w < 100 || h < 100)
             {
-                AppendOutput("[" + label + "] looks minimized - restore it before saving.\r\n");
+                AppendOutput("[" + label + "] " + role + " looks minimized - restore it before saving.\r\n");
                 return false;
             }
-            string geomKey = GeomKey(label);
+            string geomKey = GeomKey(label) + (role == "Mirror" ? "" : "|DeX");
             lock (prefLock)
             {
                 mirrorGeom[geomKey] = "--window-x=" + r.Left + " --window-y=" + r.Top +
                                 " --window-width=" + w + " --window-height=" + h;
             }
-            AppendOutput("Saved [" + label + "]: " + w + "x" + h + " at " + r.Left + "," + r.Top + ".\r\n");
+            AppendOutput("Saved [" + label + "] " + (role == "Mirror" ? "Mirror" : "DeX") + ": " + w + "x" + h + " at " + r.Left + "," + r.Top + ".\r\n");
             return true;
         }
 
@@ -1972,12 +1977,13 @@ namespace ScrcpyGui
                     {
                         foreach (var mv in geomMoves)
                             foreach (var store in new[] { mirrorGeom, mirrorCrop })
-                                if (store.ContainsKey(mv[0]) && !store.ContainsKey(mv[1]))
-                                {
-                                    store[mv[1]] = store[mv[0]];
-                                    store.Remove(mv[0]);
-                                    geomDirty = true;
-                                }
+                                foreach (var sfx in new[] { "", "|DeX" })
+                                    if (store.ContainsKey(mv[0] + sfx) && !store.ContainsKey(mv[1] + sfx))
+                                    {
+                                        store[mv[1] + sfx] = store[mv[0] + sfx];
+                                        store.Remove(mv[0] + sfx);
+                                        geomDirty = true;
+                                    }
                     }
                     if (geomDirty) WritePref();
                     lvDevices.Items.Clear();
