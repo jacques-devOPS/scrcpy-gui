@@ -1,0 +1,61 @@
+# How it works: module notes
+
+What each part of the GUI does, who calls it, and where it lives. These notes are facts read
+from the code; they are not designs. Each section records the commit it was read at. When you
+read a module to work on it, add or correct its section here in the same pull request.
+
+| Path | Role |
+|---|---|
+| `scrcpy-gui.cs` | Main window (`MainForm`), launching, sessions, preferences, crop |
+| `FileExplorer.cs` | Files window (`FileExplorerForm`): browse, copy to and from the phone over adb |
+| `build-gui.bat` / `build-gui.sh` | Build both executables (Windows `csc` / Mono `mcs`) |
+| `build-msi.bat`, `scrcpy-gui.wxs` | MSI installer, WiX v5 |
+
+## Builds and data folder (read at 7e10d5e)
+
+- Two executables from one source: portable (`scrcpy-gui.exe`, data beside the exe) and
+  profile (`scrcpy-gui-profile.exe`, compiled with `PROFILE_BUILD`, data in
+  `%APPDATA%\scrcpyGUI`). `baseDir` is chosen in the `MainForm` constructor (line 221).
+- `baseDir` holds scrcpy, adb, `pref.ini` and `bookmarks.txt`.
+
+## Launching and sessions (read at 7e10d5e)
+
+- `LaunchScrcpy(serial, label, role, extraArgs)` (line 1404) starts every scrcpy window. Its
+  title is `[label] role`, role `Mirror` or `VD1`–`VD3`. The title is the only session record.
+- `Sessions()` (line 1545) lists live sessions by enumerating visible windows owned by
+  `scrcpy.exe` and parsing their titles. Windows only.
+- `VdFreeSlot(label)` (line 1576) picks the first free `VD` slot; three per device.
+- `KillSession(label, role)` (line 1607) kills the process that owns the matching window.
+- DeX options come from `DexArgs()` (line 2162), session mode from `ModeArgs()` (line 2154).
+- Each DeX launch creates a new virtual display; One UI names it "Desktop N", counting up.
+  The GUI does not set that name.
+
+## Reaching a device (read at 7e10d5e)
+
+- `ResolveLaunchSerial(name, ip, log)` (line 2530): already-connected endpoint, else ping
+  (`Reachable`, line 1255) then wireless connect, else the USB cable matched by IP, then by
+  the bookmark's model. Used by Mirror, DeX and Crop.
+- `OpenFiles()` (line 2171) does not use it: it runs `adb connect ip:5555` first and waits
+  for adb's timeout before falling back to the bookmark's USB serial.
+- Long adb work runs through `RunBg(what, work, refreshAfter)` (line 1804), one exclusive
+  operation at a time (`opBusy`), cleared by a `BeginInvoke` after the work returns.
+
+## Window layout (read at 7e10d5e)
+
+- "Save layout" (`SaveAllGeometry`, line 1466; `SaveGeometryFor`, line 1508) stores position
+  and size of open `Mirror` windows only, as `--window-x/-y/-width/-height` flags.
+- Stored per device under `GeomKey(label)` (line 1789): the bookmark's serial when known,
+  else its name. Applied by `LaunchScrcpy` for role `Mirror` only.
+
+## Crop (read at 7e10d5e)
+
+- `OnBmCrop()` (line 2978): screenshot with `adb exec-out screencap -p`, with `-d <id>` from
+  the `DisplayViewport … displayId=0` line of `dumpsys display` (foldables have several
+  screens). Refused when `wm size` shows the still is rotated.
+- `CropDialog` (line 3025) returns `W:H:X:Y` in device pixels; stored per `GeomKey`, passed as
+  `--crop` to `Mirror` launches only.
+
+## Preferences (read at 7e10d5e)
+
+- `pref.ini`, read by `LoadPref()` (line 2832), written whole by `WritePref()` (line 2916).
+  Sections: `[settings]`, `[last]`, `[geometry]`, `[crop]`.
