@@ -15,8 +15,9 @@ read a module to work on it, add or correct its section here in the same pull re
 
 - Two executables from one source: portable (`scrcpy-gui.exe`, data beside the exe) and
   profile (`scrcpy-gui-profile.exe`, compiled with `PROFILE_BUILD`, data in
-  `%APPDATA%\scrcpyGUI`). `baseDir` is chosen in the `MainForm` constructor (line 221).
-- `baseDir` holds scrcpy, adb, `pref.ini` and `bookmarks.txt`.
+  `%APPDATA%\scrcpyGUI`). `baseDir` is set in the `MainForm` constructor (lines 225 and 228).
+- `baseDir` holds scrcpy, adb, `pref.ini` and `bookmarks.txt`; scrcpy and adb fall back to
+  PATH when absent (`ResolveTool`, line 670).
 
 ## Launching and sessions (read at 7e10d5e)
 
@@ -27,18 +28,19 @@ read a module to work on it, add or correct its section here in the same pull re
 - `VdFreeSlot(label)` (line 1576) picks the first free `VD` slot; three per device.
 - `KillSession(label, role)` (line 1607) kills the process that owns the matching window.
 - DeX options come from `DexArgs()` (line 2162), session mode from `ModeArgs()` (line 2154).
-- Each DeX launch creates a new virtual display; One UI names it "Desktop N", counting up.
-  The GUI does not set that name.
 
 ## Reaching a device (read at 7e10d5e)
 
 - `ResolveLaunchSerial(name, ip, log)` (line 2530): already-connected endpoint, else ping
-  (`Reachable`, line 1255) then wireless connect, else the USB cable matched by IP, then by
-  the bookmark's model. Used by Mirror, DeX and Crop.
-- `OpenFiles()` (line 2171) does not use it: it runs `adb connect ip:5555` first and waits
-  for adb's timeout before falling back to the bookmark's USB serial.
+  (`Reachable`, line 1255) then `AcquireSmart`, else the USB cable matched by IP, then by
+  the bookmark's model. Used by Mirror, DeX, Crop, Connect All (line 2426) and Reconnect
+  last (line 2643).
+- `OpenFiles()` (line 2171), from a bookmark, does not use it: it runs `adb connect ip:5555`
+  first and waits for adb's timeout before falling back to the bookmark's USB serial. From a
+  device row it opens directly with the listed serial.
 - Long adb work runs through `RunBg(what, work, refreshAfter)` (line 1804), one exclusive
-  operation at a time (`opBusy`), cleared by a `BeginInvoke` after the work returns.
+  operation at a time (`opBusy`), cleared by a `BeginInvoke` after the work returns. Kill
+  operations skip the `opBusy` check.
 
 ## Window layout (read at 7e10d5e)
 

@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
@@ -18,10 +21,10 @@ jobs:
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2
 
-      # build-gui.bat pauses for a key at the end; feed it Enter.
+      # The scripts' exit code is not reliable (pause, call); "Check outputs" decides.
       - name: Build exe and MSI
         shell: cmd
-        run: (echo. & echo. & echo.) | build-gui.bat
+        run: build-gui.bat < NUL
 
       - name: Check outputs
         shell: pwsh

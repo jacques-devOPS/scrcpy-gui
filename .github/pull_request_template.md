@@ -4,7 +4,7 @@
 
 ## Budget
 
-<!-- Design: N added lines in *.cs. Actual: N added, N changed. -->
+<!-- Design: N added lines in *.cs. Actual: N added, N removed (run summary). -->
 
 ## Checks
 

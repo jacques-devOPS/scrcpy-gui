@@ -22,9 +22,11 @@ scrcpy/adb releases the app already fetches).
    Findings go on the pull request, most severe first, before the maintainer reviews.
    Fixes go in a separate commit that names the findings.
 5. **Build on GitHub.** `.github/workflows/build.yml` builds every pull request on Windows
-   with the in-box compiler. Nothing merges unless it passes.
+   with the in-box compiler. Nothing merges unless it passes (the maintainer checks; `main`
+   has no branch protection).
 6. **Stop rule.** If a fix needs a workaround (a special case, a timing delay, a retry
-   loop, a "check if a window is open"), stop and revise the design instead.
+   loop, waiting for a window as a timing guard), stop and revise the design instead.
+   Reading window titles to list sessions is the app's design, not a workaround.
 7. **Replace, do not stack.** When existing code is in the way, change or remove it; do not
    add an override on top.
 8. **One change, one purpose.** No pull request mixes features. Commit messages state
@@ -32,7 +34,7 @@ scrcpy/adb releases the app already fetches).
 
 ## Workflow
 
-Idea → issue (template, labels `type:` and `area:`) → design approved → branch from `main`
+Idea → issue (template sets `type:`; add one `area:` label) → design approved → branch from `main`
 (`feat/…`, `fix/…`, `docs/…`, `chore/…`) → commits → pull request with `Closes #n` →
 independent review → maintainer tests on Windows and merges → maintainer releases.
 
@@ -47,20 +49,21 @@ independent review → maintainer tests on Windows and merges → maintainer rel
 | Where | Command | Notes |
 |---|---|---|
 | Windows | `build-gui.bat` | In-box .NET Framework 4 `csc`; continues into `build-msi.bat` when WiX v5 is installed |
-| Linux | `bash build-gui.sh` | Mono `mcs` (`apt install mono-mcs`); compile check only |
-| GitHub | `build.yml` | Every pull request; exe and MSI as workflow artifacts |
+| Linux | `bash build-gui.sh` | Mono `mcs` (`mono-devel` or `mono-complete`); compile check only |
+| GitHub | `build.yml` | Every pull request; exe and MSI as workflow artifacts; added-line count in the run summary, compared with the budget by hand |
 
 The app itself only runs on Windows. Runtime tests are the maintainer's, on the work PC,
 against the test list in the issue.
 
 ## Conventions
 
-- Version in three places, changed together: `GuiVersion` and the two `Assembly*Version`
-  attributes in `scrcpy-gui.cs`. Every change that ships adds a `CHANGELOG.md` entry and
-  updates `README.md` where the user sees a difference.
-- `scrcpy-gui.cs` and `FileExplorer.cs` use CRLF line endings; keep them.
-- scrcpy flags that need a newer scrcpy are passed only when the installed version supports
-  them and only when the setting differs from scrcpy's default.
+- Version: `AppVersion.GuiVersion` in `scrcpy-gui.cs` is the only place; the assembly
+  attributes and the window title derive from it. Every change that ships adds a
+  `CHANGELOG.md` entry and updates `README.md` where the user sees a difference.
+- Line endings: `scrcpy-gui.cs` is CRLF, `FileExplorer.cs` is LF. Keep each as it is;
+  converting one rewrites every line and breaks the line count.
+- scrcpy flags tied to a setting are passed only when the setting differs from scrcpy's
+  default, so older scrcpy versions never see them. There is no version check.
 - Commands given to the maintainer are for Windows PowerShell, run from the app folder,
   with `.\adb.exe`. Binary output (screencap) goes through `cmd /c` redirection.
 - The work PC has no git: release steps go through the GitHub website.
