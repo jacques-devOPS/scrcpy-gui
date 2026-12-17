@@ -15,7 +15,8 @@ so merging it closes the issue. Method: `CLAUDE.md`.
 | Item | Status |
 |---|---|
 | Crop region drawn on a screenshot | done (PR #2) |
-| Saved layout for DeX windows, per slot | #4 |
+| Saved layout for DeX windows (one per device) | #4 |
+| Saved layout grows a little at each save and reopen | #8 |
 
 ## C. Files
 
