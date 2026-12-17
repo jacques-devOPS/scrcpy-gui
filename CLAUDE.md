@@ -67,6 +67,9 @@ against the test list in the issue.
 - Commands given to the maintainer are for Windows PowerShell, run from the app folder,
   with `.\adb.exe`. Binary output (screencap) goes through `cmd /c` redirection.
 - The work PC has no git: release steps go through the GitHub website.
+- Every mention of a pull request or issue to the maintainer carries its link and a short
+  reminder of what it is about, e.g. "[issue #8](…/issues/8), the saved layout growing at
+  each save". Never a bare number.
 
 ## Session notes
 
