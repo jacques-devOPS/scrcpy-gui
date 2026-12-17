@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.55
+
+### Fixed
+- **Files from a bookmark opened only after several seconds, with no sign of activity.** It ran `adb connect <bookmark ip>:5555` first and waited for adb's timeout when the phone was not on the network. It now reaches the phone the same way as Mirror (ping first, then the USB cable matched by IP or model) on the shared worker, and the Files window opens at once showing "Connecting to [name]...", then lists the phone, or shows why it could not reach it (#3).
+
 ## 1.1.53
 
 ### Added

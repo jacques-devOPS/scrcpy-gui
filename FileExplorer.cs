@@ -128,7 +128,7 @@ namespace ScrcpyGui
     public class FileExplorerForm : Form
     {
         readonly string adbPath;
-        readonly string serial;
+        string serial;   // null until the main window has reached the phone
         readonly string deviceLabel;
         readonly ShellIconCache icons = new ShellIconCache();
 
@@ -192,7 +192,8 @@ namespace ScrcpyGui
                 FillLocalPlaces();
                 FillDevPlaces();
                 NavigateLocal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), true);
-                NavigateDevice("/sdcard", true);
+                if (serial != null) NavigateDevice("/sdcard", true);
+                else SetBusy(true, "Connecting to " + deviceLabel + "...");
             };
             FormClosed += delegate
             {
@@ -202,6 +203,15 @@ namespace ScrcpyGui
                 try { if (tempDir != null && Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
                 catch { }
             };
+        }
+
+        // Called once the main window has resolved the serial (null: not reachable).
+        public void Connected(string devSerial, string error)
+        {
+            if (IsDisposed) return;
+            SetBusy(false, devSerial == null ? error : "");
+            serial = devSerial;
+            if (serial != null) NavigateDevice("/sdcard", true);
         }
 
         // ------------------------------------------------ UI construction
