@@ -1468,11 +1468,13 @@ namespace ScrcpyGui
         {
             int saved = 0, skipped = 0;
             var sessions = Sessions();
-            // DeX slots share one layout: sorted VD3..VD1 so the lowest slot is written last.
-            sessions.Sort((a, b) => string.CompareOrdinal(b[1], a[1]));
+            var dexDone = new HashSet<string>();   // DeX slots share one layout: lowest slot wins
+            sessions.Sort((a, b) => string.CompareOrdinal(a[1], b[1]));   // Mirror, VD1, VD2, VD3
             foreach (var sess in sessions)
             {
+                if (sess[1] != "Mirror" && dexDone.Contains(sess[0])) continue;
                 if (!SaveGeometryFor(sess[0], sess[1])) { skipped++; continue; }
+                if (sess[1] != "Mirror") dexDone.Add(sess[0]);
                 saved++;
             }
             if (saved == 0 && skipped == 0)
@@ -1520,13 +1522,13 @@ namespace ScrcpyGui
             RECT r;
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out r))
             {
-                AppendOutput("Could not read the window for [" + label + "].\r\n");
+                AppendOutput("Could not read the window for [" + label + "] " + role + ".\r\n");
                 return false;
             }
             int w = r.Right - r.Left, h = r.Bottom - r.Top;
             if (w < 100 || h < 100)
             {
-                AppendOutput("[" + label + "] looks minimized - restore it before saving.\r\n");
+                AppendOutput("[" + label + "] " + role + " looks minimized - restore it before saving.\r\n");
                 return false;
             }
             string geomKey = GeomKey(label) + (role == "Mirror" ? "" : "|DeX");
@@ -1976,12 +1978,12 @@ namespace ScrcpyGui
                         foreach (var mv in geomMoves)
                             foreach (var store in new[] { mirrorGeom, mirrorCrop })
                                 foreach (var sfx in new[] { "", "|DeX" })
-                                if (store.ContainsKey(mv[0] + sfx) && !store.ContainsKey(mv[1] + sfx))
-                                {
-                                    store[mv[1] + sfx] = store[mv[0] + sfx];
-                                    store.Remove(mv[0] + sfx);
-                                    geomDirty = true;
-                                }
+                                    if (store.ContainsKey(mv[0] + sfx) && !store.ContainsKey(mv[1] + sfx))
+                                    {
+                                        store[mv[1] + sfx] = store[mv[0] + sfx];
+                                        store.Remove(mv[0] + sfx);
+                                        geomDirty = true;
+                                    }
                     }
                     if (geomDirty) WritePref();
                     lvDevices.Items.Clear();
