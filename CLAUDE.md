@@ -43,6 +43,10 @@ independent review → maintainer tests on Windows and merges → maintainer rel
 - Diagnose before fixing. State the cause found in the code or a log; when it cannot be
   found, ask for the exact output needed (one command block) instead of guessing.
 - Track work in `ROADMAP.md`: every item is an issue.
+- Use the words in `docs/glossary.md`, with those meanings, in code comments, docs, issues
+  and replies. A new term is added there first.
+- `docs/behaviour.md` is the hand-test list. A pull request names the checks it touches;
+  a change in behaviour updates the check in the same pull request.
 
 ## Build and check
 
