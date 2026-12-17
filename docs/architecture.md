@@ -43,12 +43,16 @@ read a module to work on it, add or correct its section here in the same pull re
   operation at a time (`opBusy`), cleared by a `BeginInvoke` after the work returns. Kill
   operations skip the `opBusy` check. Returns false when it refuses the work.
 
-## Window layout (read at 7e10d5e)
+## Window layout (read at 773127f)
 
-- "Save layout" (`SaveAllGeometry`, line 1466; `SaveGeometryFor`, line 1508) stores position
-  and size of open `Mirror` windows only, as `--window-x/-y/-width/-height` flags.
-- Stored per device under `GeomKey(label)` (line 1789): the bookmark's serial when known,
-  else its name. Applied by `LaunchScrcpy` for role `Mirror` only.
+- "Save layout" (`SaveAllGeometry`, line 1467; `SaveGeometryFor`, line 1513) stores position
+  and size of open Mirror and DeX windows, as `--window-x/-y/-width/-height` flags, read with
+  `GetWindowRect` (outer frame; see #8).
+- Mirror: stored under `GeomKey(label)` (line 1794), the bookmark's serial when known, else
+  its name. DeX: one layout per device under `GeomKey(label) + "|DeX"`, shared by VD1–VD3;
+  with several open, VD1's is kept. Both in pref.ini `[geometry]`.
+- Applied by `LaunchScrcpy` (line 1404) to every role; crop to Mirror only. When a bookmark
+  gains its serial, both keys move with it.
 
 ## Crop (read at 7e10d5e)
 
