@@ -4,7 +4,7 @@ What the app does today, one check per action: do this, expect that. Read from t
 `e27fdcc` (v1.1.55); words as in `docs/glossary.md`.
 
 This is the hand-test list for every cleanup and refactor change: a pull request passes when
-every check it touches still holds. Checks marked **Open question** describe what the code does
+every check it touches still holds. Checks marked **Decided** or **Pending** were open questions settled with the maintainer on 2026-12-17; they describe what the code does
 where that may not be what is wanted; the maintainer decides, and each decision becomes an issue.
 
 The **Result** column is for the maintainer: correct, wrong or unsure.
@@ -32,15 +32,15 @@ The **Result** column is for the maintainer: correct, wrong or unsure.
 | B3 | Right-click empty space in the list | Menu: Refresh, Mirror all, Add, Devices (opens or closes the Devices panel). | |
 | B4 | Add | Asks name, then IP. Name: anything except `|` or `"`; an existing name (any case) is refused. IP: four numbers 0–255. The add itself uses no adb; the list refresh after it does. | |
 | B5 | Edit name | Editable in place. Enter or clicking away saves, Esc cancels. Same rules as B4. | |
-| B6 | Edit IP | Editable in place. Any IPv4 accepted; a `:port` typed after it is dropped. **Open question:** a looser rule than Add (B4). | |
-| B7 | Delete | Removed at once, no confirmation. **Open question:** no confirmation, while Kill all and file deletes ask. | |
+| B6 | Edit IP | Editable in place. Any IPv4 accepted; a `:port` typed after it is dropped. **Decided:** same check as Add, #16. | |
+| B7 | Delete | Removed at once, no confirmation. **Decided:** ask first, #17. | |
 | B8 | Look at the colours | Blue: connected by USB. Green: by WiFi. Cyan: both. Bold: a scrcpy window is open for it. Matched on serial or IP. | |
 | B9 | Connect a bookmarked phone | Its Serial column fills in from adb. Model and serial are always overwritten by what adb reports at the bookmarked IP; name and IP are not (except R5). | |
 | B10 | Mirror all | Mirrors every bookmark in turn (0.4 s apart), skipping any whose name exactly matches an open Mirror window's label. Console: "N opened, N already running, N failed." | |
 | B11 | DeX button, a bookmark selected | Reach the phone (R1–R6), then a DeX window (D5). | |
 | B12 | DeX button, nothing selected | A picker lists every device and bookmark; the chosen one opens in DeX. | |
 | B13 | Console v / Console ^ | Shows or hides the console; the window grows or shrinks by 170 px. Clear empties it. | |
-| B14 | Rename a bookmark that has no serial yet | **Open question:** its saved layout, crop and Reconnect entry stay under the old name and are no longer used. | |
+| B14 | Rename a bookmark that has no serial yet | **Decided:** phase 4 stores layout and crop under the hardware serial only, which removes this case (#13). | |
 | B15 | Drop text onto the bookmark list | Text with four `|`-separated fields becomes a bookmark as in D6; anything else: "Drop rejected: …" in the console. Dragging over the tabs switches to Bookmarks. | |
 
 ## R. Reaching a bookmarked phone
@@ -53,7 +53,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | R2 | PC can ping the IP | `adb connect ip:5555` and a test command. If refused and a USB phone reports that IP, it is promoted through the cable, then connected. | |
 | R3 | `adb devices` gives no answer during R2 | The adb server is restarted once, then R2 is tried again. A refused connect alone never restarts it. | |
 | R4 | No WiFi route, a USB phone reports the bookmark's IP | The cable is used. Console: "Using the USB cable instead (serial …)". | |
-| R5 | No WiFi route, no USB phone with that IP, a USB phone with the bookmark's model | The cable is used and the bookmark's IP is replaced by the phone's current one ("Bookmark IP was stale"). **Open question:** with two phones of the same model, the first one listed is taken. | |
+| R5 | No WiFi route, no USB phone with that IP, a USB phone with the bookmark's model | The cable is used and the bookmark's IP is replaced by the phone's current one ("Bookmark IP was stale"). **Decided:** match by hardware serial only, #18. | |
 | R6 | None of the above | Console: "No wireless route and no matching USB device attached." Nothing opens. | |
 | R7 | Start a second action while one runs | "Busy: <action> is still running. Try again when it finishes." Kill buttons always work. | |
 
@@ -63,14 +63,14 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 |---|---|---|---|
 | D1 | Devices >> | A 700 px panel opens on the right and the window widens; "<< Devices" closes it. | |
 | D2 | Refresh | One row per adb device in the "device" state (unauthorised and offline phones are not listed): Type (USB/WIFI), Serial, Model, IP, Comment. A USB phone's IP comes from wlan0 (global address first), else tun0. Comment: grey "no IP - phone WiFi off", green "wireless ready" (same subnet or ping answers), red "PC cannot reach this IP". | |
-| D3 | Mirror, or double-click a row | WiFi row: mirrored. USB row whose IP is reachable: promoted to wireless, then mirrored over WiFi; if that fails, over the cable. **Open question:** the phone is switched to wireless adb without being asked and stays so. | |
+| D3 | Mirror, or double-click a row | WiFi row: mirrored. USB row whose IP is reachable: promoted to wireless, then mirrored over WiFi; if that fails, over the cable. Intended: wireless is preferred, the cable is the fallback. | |
 | D4 | Mirror or DeX display, nothing selected | The picker from B12. | |
 | D5 | DeX display | As D3, but a DeX window in the lowest free VD slot (`[label] VD1` to `VD3`). A fourth: "already runs 3 virtual displays. Close one first." | |
 | D6 | Bookmark, or drag a row onto the bookmark list | Saved with an automatic name: the serial for USB, the IP for WiFi; characters other than letters and digits become `-`; `-2`, `-3`… if taken. Refused if the row has no IP or the IP is already bookmarked. A USB row also stores the hardware serial. Bookmark button with no row selected: "Select a device first." | |
 | D7 | Look at Active sessions | Every visible window owned by `scrcpy.exe` whose title starts with `[`, as label and role. | |
 | D8 | Kill selected | That one window's scrcpy process ends. Kill selected or Kill device with no session row selected: "Select a session row." | |
 | D9 | Kill device | Every window whose title starts with `[label]` ends. | |
-| D10 | Kill all | Every `scrcpy.exe` ends. Confirmation asked only when more than one runs. **Open question:** scrcpy windows not started by this app are killed too. | |
+| D10 | Kill all | Every `scrcpy.exe` ends. Confirmation asked only when more than one runs. Intended: Kill all is global. Whether it also restarts adb: #20. | |
 
 ## M. Mirror and DeX windows
 
@@ -78,7 +78,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 |---|---|---|---|
 | M1 | Open any window | Title `[label] role`. Label: the bookmark name when the serial or IP matches a bookmark, else the serial or IP. | |
 | M2 | Change a setting tick, then open a window | Used at once, saved or not: no audio unless "Route audio to PC"; `--no-window-aspect-ratio-lock` when unlocked; `--render-fit` unless Letterbox; `--mouse-bind=++++:bhsn` when forwarding clicks; `--hwdec=disabled` when hardware decoding is off; session mode no-timeout adds `--screen-off-timeout=2147483`, screen-off also `--turn-screen-off`. | |
-| M3 | Open a DeX window | `--new-display=<resolution>/<dpi>` from the Settings fields as currently typed, plus `--flex-display` when Flex is ticked. **Open question:** unsaved and unchecked text is used as typed (see S2). | |
+| M3 | Open a DeX window | `--new-display=<resolution>/<dpi>` from the Settings fields as currently typed, plus `--flex-display` when Flex is ticked. **Pending:** #21. | |
 | M4 | scrcpy refuses to start | Within 2.5 s, console and status line: "scrcpy closed at once (exit code N). Tick "Show scrcpy console" in Settings and launch again to see the reason." | |
 | M5 | "Show scrcpy console" ticked | scrcpy starts with its own console window. | |
 | M6 | Open a Mirror after Save layout or Crop | Opens at the saved layout and with the saved crop (L4, C3). | |
@@ -113,7 +113,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | # | Do | Expect | Result |
 |---|---|---|---|
 | F1 | Files on a bookmark | Window "Files - name" opens at once; status "Connecting to name..."; the device side is disabled until the phone is reached (R1–R6). Not reached: the last reason is shown, the device side stays disabled. | |
-| F2 | Look for Files on a device row | Not offered. **Open question:** the code has a path for it, but nothing calls it. | |
+| F2 | Look for Files on a device row | Not offered. Intended. The unused code is removed in phase 3. | |
 | F3 | Window opens | Local side at the user folder; device side at `/sdcard`. | |
 | F4 | Navigate | Back, Forward, Up, place list, path box + Enter, Refresh, double-click a folder. Local places: drives, Downloads, Documents, Desktop, Pictures. Device places: Internal storage, Download, DCIM, Pictures, Movies, Music, Documents, SD cards / USB (`/storage`), Root. | |
 | F5 | Double-click a file | Local: opens with its Windows program. Device: nothing. | |
@@ -125,7 +125,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | F11 | Delete... | Confirmation. Local: deleted permanently, not to the Recycle Bin. Device: `rm -rf`. | |
 | F12 | Copy path | Selected paths to the clipboard. | |
 | F13 | Device listing | Symbolic links shown as folders. | |
-| F14 | The phone stops answering during a listing, New folder or Delete | **Open question:** these adb calls have no time limit; the device side can stay busy until the window is closed. | |
+| F14 | The phone stops answering during a listing, New folder or Delete | **Decided:** the single process runner of phase 4 brings a time limit. | |
 | F15 | Navigate the device side while it is listing, creating or deleting | Ignored, no message. | |
 | F16 | Close the Files window during a transfer | Running transfers are cancelled. | |
 
@@ -134,7 +134,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | # | Do | Expect | Result |
 |---|---|---|---|
 | S1 | Open the tab | Show scrcpy console; Route audio to PC; DeX resolution and dpi (list or typed); Session mode (default, no-timeout, screen-off); Lock aspect ratio; Forward all mouse clicks; Window fit (Letterbox, Stretched, Unscaled); Flex DeX display; Hardware decoding (GPU). | |
-| S2 | Change something, do not save | Used by the next launch (M2, M3); lost at the next start. **Open question:** "Save settings" only writes the file; resolution and dpi are checked only when saving. | |
+| S2 | Change something, do not save | Used by the next launch (M2, M3); lost at the next start. The Save button is intended. Whether unsaved changes apply: **pending**, #21. | |
 | S3 | Save settings | Resolution must be WxH and dpi a whole number, else a message and nothing saved. Written to `pref.ini`. | |
 | S4 | Check for scrcpy updates | Always reports: up to date, cannot reach GitHub, or offers the newer version. Update refused while any scrcpy window or Files window is open ("Nothing was changed"). Otherwise stops the adb server, downloads, replaces the files, reports. Linux: "On Linux, update scrcpy and adb with your package manager." scrcpy missing: "scrcpy is not installed yet." | |
 
@@ -143,4 +143,4 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | # | Do | Expect | Result |
 |---|---|---|---|
 | T1 | Open a Mirror | "Reconnect <label>" appears; label and IP saved in `pref.ini` `[last]`. A DeX window does not change it. A Mirror from a USB device row saves no IP, even after promotion. | |
-| T2 | Click Reconnect | The last phone is found among connected devices by serial or IP, else reached (R1–R6); a Mirror opens. With no saved IP and the label not a connected serial: "Last device [label] not found and no saved IP." **Open question:** follows from T1. | |
+| T2 | Click Reconnect | The last phone is found among connected devices by serial or IP, else reached (R1–R6); a Mirror opens. With no saved IP and the label not a connected serial: "Last device [label] not found and no saved IP." **Decided:** save the IP, #19. | |
