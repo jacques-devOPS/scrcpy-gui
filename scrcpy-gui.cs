@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.54";
+        public const string GuiVersion = "1.1.55";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -1806,9 +1806,10 @@ namespace ScrcpyGui
         }
 
         // ==================================================== Background op wrapper
-        void RunBg(string what, Func<string> work, bool refreshAfter)
+        // Returns false when the work was refused (dependencies missing, or busy).
+        bool RunBg(string what, Func<string> work, bool refreshAfter)
         {
-            if (!depsReady) { AppendOutput("Dependencies not ready.\r\n"); return; }
+            if (!depsReady) { AppendOutput("Dependencies not ready.\r\n"); return false; }
             // Kills always run. Anything else waits for the current launch or
             // connect: two at once open duplicate windows and race on adb.
             bool exclusive = !what.StartsWith("kill");
@@ -1817,7 +1818,7 @@ namespace ScrcpyGui
                 string m = "Busy: " + opWhat + " is still running. Try again when it finishes.";
                 AppendOutput(m + "\r\n");
                 lblStatus.Text = m;
-                return;
+                return false;
             }
             if (exclusive) { opBusy = true; opWhat = what; }
             bgOps++;
@@ -1848,6 +1849,7 @@ namespace ScrcpyGui
             });
             t.IsBackground = true;
             t.Start();
+            return true;
         }
 
         // Status after one of several overlapping operations ends: still busy
@@ -2187,41 +2189,23 @@ namespace ScrcpyGui
             {
                 label = lvBookmarks.SelectedItems[0].SubItems[0].Text;
                 string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
-                string usbSerial = lvBookmarks.SelectedItems[0].SubItems.Count > 2
-                    ? lvBookmarks.SelectedItems[0].SubItems[2].Text.Trim() : "";
-                serial = ip + ":" + Port;
-                // Connect on a worker thread: a stale bookmark IP makes adb wait
-                // out its full timeout. Falls back to the USB serial stored in
-                // the bookmark when WiFi adb does not answer.
-                string bmLabel = label;
-                AppendOutput("Reaching " + serial + " ...\r\n");
-                var t = new Thread(delegate ()
+                // Same reach as Mirror (ping first, then USB), on the shared
+                // worker; the window opens at once and shows that it is connecting.
+                // fx is assigned before the Connected callback can run (both on this thread).
+                FileExplorerForm fx = null;
+                if (RunBg("files " + label, delegate
                 {
-                    bool ok = false;
-                    try
+                    var log = new StringBuilder();
+                    string sn = null;
+                    try { sn = ResolveLaunchSerial(label, ip, log); }
+                    finally
                     {
-                        Adb("connect " + serial);
-                        if (!DeviceListed(serial) && usbSerial.Length > 0 && DeviceListed(usbSerial))
-                            serial = usbSerial;
-                        ok = DeviceListed(serial);
+                        string[] why = log.ToString().Trim().Split('\n');
+                        BeginInvoke(new Action(delegate () { fx.Connected(sn, why[why.Length - 1].Trim()); }));
                     }
-                    catch { }
-                    string finalSerial = serial;
-                    if (IsDisposed || !IsHandleCreated) return;
-                    try { BeginInvoke(new Action(delegate
-                    {
-                        AppendOutput(ok
-                            ? "Files: " + bmLabel + " via " + finalSerial + "\r\n"
-                            : "adb cannot reach " + bmLabel + " over WiFi" +
-                              (usbSerial.Length > 0 ? " or USB (" + usbSerial + ")" : "") +
-                              ". The browser opens but listings will fail until adb connects.\r\n");
-                        var bmForm = new FileExplorerForm(adbPath, finalSerial, bmLabel);
-                        bmForm.Show(this);
-                    })); }
-                    catch { }
-                });
-                t.IsBackground = true;
-                t.Start();
+                    return log + (sn != null ? "Files: " + label + " via " + sn + "." : "");
+                }, false))
+                { fx = new FileExplorerForm(adbPath, null, label); fx.Show(this); }
                 return;
             }
             else

@@ -29,18 +29,19 @@ read a module to work on it, add or correct its section here in the same pull re
 - `KillSession(label, role)` (line 1607) kills the process that owns the matching window.
 - DeX options come from `DexArgs()` (line 2162), session mode from `ModeArgs()` (line 2154).
 
-## Reaching a device (read at 7e10d5e)
+## Reaching a device (read at 96d2d81)
 
-- `ResolveLaunchSerial(name, ip, log)` (line 2530): already-connected endpoint, else ping
+- `ResolveLaunchSerial(name, ip, log)` (line 2520): already-connected endpoint, else ping
   (`Reachable`, line 1255) then `AcquireSmart`, else the USB cable matched by IP, then by
-  the bookmark's model. Used by Mirror, DeX, Crop, Connect All (line 2426) and Reconnect
-  last (line 2643).
-- `OpenFiles()` (line 2171), from a bookmark, does not use it: it runs `adb connect ip:5555`
-  first and waits for adb's timeout before falling back to the bookmark's USB serial. From a
-  device row it opens directly with the listed serial.
-- Long adb work runs through `RunBg(what, work, refreshAfter)` (line 1804), one exclusive
+  the bookmark's model. Used by Mirror, DeX, Crop, Files, Connect All and Reconnect last.
+- `OpenFiles()` (line 2179), from a bookmark: resolves the serial in `RunBg` and opens the
+  Files window at once with no serial; `FileExplorerForm.Connected(serial, error)`
+  (`FileExplorer.cs` line 211) then lists the phone, or shows the last line of the reach log.
+  The device pane is disabled and push refused while there is no serial. From a device row
+  it opens directly with the listed serial.
+- Long adb work runs through `RunBg(what, work, refreshAfter)` (line 1810), one exclusive
   operation at a time (`opBusy`), cleared by a `BeginInvoke` after the work returns. Kill
-  operations skip the `opBusy` check.
+  operations skip the `opBusy` check. Returns false when it refuses the work.
 
 ## Window layout (read at 7e10d5e)
 
