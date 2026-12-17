@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # WiX v5: v6 and later carry a maintenance fee for revenue-generating users.
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 5.0.2
+
+      # The scripts' exit code is not reliable (pause, call); "Check outputs" decides.
+      - name: Build exe and MSI
+        shell: cmd
+        run: build-gui.bat < NUL
+
+      - name: Check outputs
+        shell: pwsh
+        run: |
+          foreach ($f in 'scrcpy-gui.exe', 'scrcpy-gui-profile.exe') {
+            if (-not (Test-Path $f)) { throw "$f was not built" }
+          }
+          if (-not (Get-ChildItem scrcpy-gui-*.msi)) { throw "MSI was not built" }
+
+      - name: Lines added in *.cs
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git diff --numstat origin/${{ github.base_ref }}...HEAD -- '*.cs' \
+            | awk '{a+=$1; d+=$2} END {print "Added: " a+0 ", removed: " d+0}' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scrcpy-gui-${{ github.sha }}
+          path: |
+            scrcpy-gui.exe
+            scrcpy-gui-profile.exe
+            scrcpy-gui-*.msi

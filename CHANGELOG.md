@@ -13,6 +13,11 @@ The code is LLM-generated; see the README.
 ### Fixed
 - **Files from a bookmark opened only after several seconds, with no sign of activity.** It ran `adb connect <bookmark ip>:5555` first and waited for adb's timeout when the phone was not on the network. It now reaches the phone the same way as Mirror (ping first, then the USB cable matched by IP or model) on the shared worker, and the Files window opens at once showing "Connecting to [name]...", then lists the phone, or shows why it could not reach it (#3).
 
+## 1.1.54
+
+### Added
+- **DeX window layout.** "Save layout" now also saves the open DeX window: position and size on the computer, stored once per device (`<key>|DeX` in the `[geometry]` section of pref.ini). Every DeX window of that device opens there, whichever slot (VD1 to VD3). With several DeX windows open, the lowest slot's is kept. Moved with the mirror layout when a bookmark gains its serial (#4).
+
 ## 1.1.53
 
 ### Added

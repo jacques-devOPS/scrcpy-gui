@@ -13,7 +13,7 @@ The code is LLM-generated — see [AI-generated code](#ai-generated-code). Free 
 - **Bookmarks** — save devices by name and IP. Name and IP are yours to edit; serial and model are read from the device whenever it connects, so the serial column always shows which physical phone answers at that address. Connected bookmarks are color-coded by link type (USB blue, WiFi green) and active sessions are bold; the app shows this legend under the bookmark list.
 - **Sessions** — live list of running scrcpy windows with kill controls (selected / all for device / all windows).
 - **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with **Files** in a bookmark's right-click menu.
-- **Window geometry** — "Save layout" in the main window records the position and size of every open mirror at once, and restores them on the next launch.
+- **Window geometry** — "Save layout" in the main window records the position and size of every open mirror and DeX window at once, and restores them on the next launch. DeX windows share one saved layout per device.
 - **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding, flex DeX display, hardware decoding).
 - **scrcpy updates** — on Windows, monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open. On Linux, use your package manager for scrcpy/adb updates.
 - **Portable files** — `bookmarks.txt` and `pref.ini` are plain text, shared with the command-line tooling and Windows Dashboard if you keep them.
@@ -96,7 +96,7 @@ Both are created on first run with defaults and can be backed up or shared.
 
 **Mirror or DeX window never appears** — the status line reports when scrcpy closes straight after launch. The usual cause is an option the installed scrcpy does not know (Flex DeX display, Window fit and Lock aspect ratio need scrcpy 4.0; unticking Hardware decoding needs scrcpy 5.0). Tick **Show scrcpy console** in Settings and launch again to read scrcpy's own message.
 
-**Window geometry not saving** — position the mirror windows, then click **Save layout** in the main window. It records every open mirror at once.
+**Window geometry not saving** — position the mirror and DeX windows, then click **Save layout** in the main window. It records every open window at once; a new DeX window opens at the last saved DeX layout, not where an unsaved DeX window was moved.
 
 ## Linux status
 
