@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.54
+
+### Added
+- **DeX window layout.** "Save layout" now also saves the open DeX window: position and size on the computer, stored once per device (`<key>|DeX` in the `[geometry]` section of pref.ini). Every DeX window of that device opens there, whichever slot (VD1 to VD3). With several DeX windows open, the lowest slot's is kept. Moved with the mirror layout when a bookmark gains its serial (#4).
+
 ## 1.1.53
 
 ### Added
