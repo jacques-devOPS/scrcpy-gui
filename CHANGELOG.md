@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.56
+
+### Fixed
+- **DeX did not open after "Save layout" when Flex DeX display was on** (`scrcpy closed at once (exit code 1)`, since 1.1.54). scrcpy refuses `--window-width` / `--window-height` together with `--flex-display`. With Flex on, the saved DeX layout now passes only its position (`--window-x`, `--window-y`) and gives its size to `--new-display=WxH`, as scrcpy asks. Flex off and Mirror are unchanged (#11).
+
 ## 1.1.55
 
 ### Fixed

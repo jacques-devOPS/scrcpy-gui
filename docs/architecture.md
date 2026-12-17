@@ -51,7 +51,9 @@ read a module to work on it, add or correct its section here in the same pull re
 - Mirror: stored under `GeomKey(label)` (line 1794), the bookmark's serial when known, else
   its name. DeX: one layout per device under `GeomKey(label) + "|DeX"`, shared by VD1–VD3;
   with several open, VD1's is kept. Both in pref.ini `[geometry]`.
-- Applied by `LaunchScrcpy` (line 1404) to every role; crop to Mirror only. When a bookmark
+- Applied by `LaunchScrcpy` (line 1404) to every role; crop to Mirror only. DeX with
+  `--flex-display`: scrcpy refuses `--window-width/-height`, so only the position is passed
+  and the saved size replaces the size in `--new-display=WxH` (#11). When a bookmark
   gains its serial, both keys move with it.
 
 ## Crop (read at 7e10d5e)

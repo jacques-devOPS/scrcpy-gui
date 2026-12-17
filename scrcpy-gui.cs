@@ -56,7 +56,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.55";
+        public const string GuiVersion = "1.1.56";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -1413,6 +1413,16 @@ namespace ScrcpyGui
                 string layout;   // one layout for all DeX slots of a device
                 if (mirrorGeom.TryGetValue(mirror ? gk : gk + "|DeX", out layout)) geomFlags = layout + " ";
                 if (mirror && mirrorCrop.ContainsKey(gk)) cropFlag = "--crop=" + mirrorCrop[gk] + " ";
+            }
+            // scrcpy refuses --window-width/-height with --flex-display: keep the saved
+            // position and give the saved size to --new-display, as scrcpy asks (#11).
+            var saved = System.Text.RegularExpressions.Regex.Match(geomFlags,
+                @"^(--window-x=-?\d+ --window-y=-?\d+) --window-width=(\d+) --window-height=(\d+) $");
+            if (!mirror && saved.Success && (extraArgs ?? "").Contains("--flex-display"))
+            {
+                geomFlags = saved.Groups[1].Value + " ";
+                extraArgs = System.Text.RegularExpressions.Regex.Replace(extraArgs, @"--new-display=[^/\s]*",
+                    "--new-display=" + saved.Groups[2].Value + "x" + saved.Groups[3].Value);
             }
             string audioFlag = audioOnCached ? "" : "--no-audio ";
             string fitFlags = (aspectLockCached ? "" : "--no-window-aspect-ratio-lock ")
