@@ -12,22 +12,7 @@
 //                            so the executable runs from anywhere
 //                            (compiled with /define:PROFILE_BUILD)
 //
-//  The full manager engine is native C# application:
-//  - Dependency bootstrap: missing/broken scrcpy or adb:
-//    fetch latest release tag from GitHub, download, extract.
-//  - Serial-addressed adb throughout.
-//    Connect ladder:
-//    ping -> connect+probe -> (adb server restart if no scrcpy
-//    runs) -> retry. Distinct unreachable / refused messages.
-//  - USB promote: tcpip 5555
-//    -> IP detect
-//    (wlan0 scope-global, wlan0, tun0; 8 polls)
-//    -> ladder -> optional bookmark.
-//  - Launch:
-//    hidden console via CreateNoWindow (VBS retired),
-//    window-title registry "[label] Mirror|VD1..3", 3 VD max.
-//  - Sessions read from live scrcpy process titles.
-//  - Portable bookmarks.txt and pref.ini
+//  How it works: docs/architecture.md
 // ============================================================
 using System;
 using System.Reflection;
@@ -56,7 +41,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.55";
+        public const string GuiVersion = "1.1.56";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -787,13 +772,11 @@ namespace ScrcpyGui
                     }));
                     ready.WaitOne();
                 }
-                string msg;
-                bool ok = need
-                    ? DownloadDeps(delegate (string m, int pct)
+                string msg = "";
+                bool ok = !need || DownloadDeps(delegate (string m, int pct)
                         {
                             BeginInvoke(new Action(delegate () { if (pf != null) pf.Report(m, pct); }));
-                        }, out msg)
-                    : CheckOnly(out msg);
+                        }, out msg);
                 depsReady = ok;
                 BeginInvoke(new Action(delegate ()
                 {
@@ -832,8 +815,6 @@ namespace ScrcpyGui
             string v = RunTool(scrcpyPath, "--version", 8000);
             return v == null || v.Trim().Length == 0;
         }
-
-        bool CheckOnly(out string log) { log = ""; return true; }
 
         bool DownloadDeps(Action<string, int> progress, out string log)
         {
@@ -1167,7 +1148,7 @@ namespace ScrcpyGui
 
         string Adb(string args) { return RunTool(adbPath, args, 15000); }
 
-        // ==================================================== Engine - native port of the bat
+        // ==================================================== Devices, connect, launch, layout, sessions
         // Enumerate devices. Wifi serial contains ':'. Both types carry model;
         // USB entries also carry the wlan IP detected over the cable.
         void ListDevices(List<string[]> usb, List<string[]> wifi)
@@ -1399,8 +1380,8 @@ namespace ScrcpyGui
             return ip;
         }
 
-        // Launch scrcpy. Hidden console unless use_console=1 (VBS retired).
-        // Mirror windows apply the target's saved geometry (if any) as flags.
+        // Launch scrcpy. Hidden console unless use_console=1.
+        // Mirror and DeX windows get the saved layout (if any); Mirror also the crop.
         void LaunchScrcpy(string serial, string label, string role, string extraArgs)
         {
             string title = "[" + label + "] " + role;
@@ -1738,8 +1719,6 @@ namespace ScrcpyGui
         }
 
         string BmAdd(string name, string ip) { return BmAdd(name, ip, "", ""); }
-
-        string BmAdd(string name, string ip, string model) { return BmAdd(name, ip, model, ""); }
 
         string BmAdd(string name, string ip, string model, string serial)
         {
@@ -2173,25 +2152,17 @@ namespace ScrcpyGui
                  + (chkDexFlex.Checked ? " --flex-display" : "");
         }
 
-        // Open the two-pane ADB file browser for the selected device row,
-        // or for the selected bookmark (address:5555, connecting first).
+        // Open the two-pane ADB file browser for the selected bookmark.
 
-        void OpenFiles(bool fromBookmarks)
+        void OpenFiles()
         {
-            string serial = null, label = null;
-            if (!fromBookmarks && lvDevices.SelectedItems.Count > 0)
+            if (lvBookmarks.SelectedItems.Count > 0)
             {
-                serial = lvDevices.SelectedItems[0].SubItems[1].Text;
-                string ip = lvDevices.SelectedItems[0].SubItems[3].Text;
-                label = LabelForDevice(serial, ip);
-            }
-            else if (lvBookmarks.SelectedItems.Count > 0)
-            {
-                label = lvBookmarks.SelectedItems[0].SubItems[0].Text;
+                string label = lvBookmarks.SelectedItems[0].SubItems[0].Text;
                 string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
                 // Same reach as Mirror (ping first, then USB), on the shared
                 // worker; the window opens at once and shows that it is connecting.
-                // fx is assigned before the Connected callback can run (both on this thread).
+                // fx is assigned and its Load has run before the Connected callback can run (both on this thread).
                 FileExplorerForm fx = null;
                 if (RunBg("files " + label, delegate
                 {
@@ -2205,26 +2176,9 @@ namespace ScrcpyGui
                     }
                     return log + (sn != null ? "Files: " + label + " via " + sn + "." : "");
                 }, false))
-                { fx = new FileExplorerForm(adbPath, null, label); fx.Show(this); }
-                return;
+                { fx = new FileExplorerForm(adbPath, label); fx.Show(this); }
             }
-            else
-            {
-                AppendOutput("Select a device or bookmark row first.\r\n");
-                return;
-            }
-            var f = new FileExplorerForm(adbPath, serial, label);
-            f.Show(this);
-        }
-
-        // adb devices: is this serial listed and in "device" state?
-        bool DeviceListed(string serial)
-        {
-            // adb returns null on a timeout; exact serial match, so a short
-            // serial cannot match a longer one that starts with it.
-            foreach (string sn in ConnectedSerials())
-                if (sn == serial) return true;
-            return false;
+            else AppendOutput("Select a bookmark first.\r\n");
         }
 
         void LaunchSelected(string kind) { LaunchSelected(kind, false); }
@@ -2473,7 +2427,7 @@ namespace ScrcpyGui
             menu.Items.Add("Mirror", null, delegate (object s, EventArgs a) { OnBmConnectMirror(); });
             menu.Items.Add("Crop...", null, delegate (object s, EventArgs a) { OnBmCrop(); });
             menu.Items.Add("DeX", null, delegate (object s, EventArgs a) { LaunchSelected("VD", true); });
-            menu.Items.Add("Files", null, delegate (object s, EventArgs a) { OpenFiles(true); });
+            menu.Items.Add("Files", null, delegate (object s, EventArgs a) { OpenFiles(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Edit name", null, delegate (object s, EventArgs a) { BmBeginEdit(0); });
             menu.Items.Add("Edit IP", null, delegate (object s, EventArgs a) { BmBeginEdit(1); });
@@ -3109,9 +3063,7 @@ namespace ScrcpyGui
         }
 
         // ==================================================== Input dialog
-        string Prompt(string label) { return Prompt(label, ""); }
-
-        string Prompt(string label, string initial)
+        string Prompt(string label)
         {
             using (var f = new Form())
             {
@@ -3123,7 +3075,7 @@ namespace ScrcpyGui
                 f.MinimizeBox = false;
                 f.MaximizeBox = false;
                 var lbl = new Label { Text = label, Left = 10, Top = 10, Width = 370, Height = 40 };
-                var txt = new TextBox { Left = 10, Top = 55, Width = 370, Text = initial };
+                var txt = new TextBox { Left = 10, Top = 55, Width = 370 };
                 var ok = new Button { Text = "OK", Left = 215, Top = 85, DialogResult = DialogResult.OK };
                 var cancel = new Button { Text = "Cancel", Left = 300, Top = 85, DialogResult = DialogResult.Cancel };
                 f.Controls.Add(lbl); f.Controls.Add(txt); f.Controls.Add(ok); f.Controls.Add(cancel);

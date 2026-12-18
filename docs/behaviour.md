@@ -112,7 +112,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | # | Do | Expect |
 |---|---|---|
 | F1 | Files on a bookmark | Window "Files - name" opens at once; status "Connecting to name..."; the device side is disabled until the phone is reached (R1–R6). Not reached: the last reason is shown, the device side stays disabled. |
-| F2 | Look for Files on a device row | Not offered. Intended. The unused code is removed in phase 3. |
+| F2 | Look for Files on a device row | Not offered. Intended; the unused code for it was removed in #22. |
 | F3 | Window opens | Local side at the user folder; device side at `/sdcard`. |
 | F4 | Navigate | Back, Forward, Up, place list, path box + Enter, Refresh, double-click a folder. Local places: drives, Downloads, Documents, Desktop, Pictures. Device places: Internal storage, Download, DCIM, Pictures, Movies, Music, Documents, SD cards / USB (`/storage`), Root. |
 | F5 | Double-click a file | Local: opens with its Windows program. Device: nothing. |

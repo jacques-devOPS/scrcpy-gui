@@ -1,16 +1,17 @@
 # How it works: module map
 
 What each part of the code does, where it lives and who calls it. Facts read from the code,
-not designs. Read at `e27fdcc` (v1.1.55). Methods are named, not numbered, so the map holds
-as lines move. When a pull request changes a module, it corrects that module's section here.
+not designs. Read at `e27fdcc` (v1.1.55), corrected for #22. Methods are named, not numbered,
+so the map holds as lines move. When a pull request changes a module, it corrects that
+module's section here.
 Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 ## Files
 
 | Path | Lines | Role |
 |---|---|---|
-| `scrcpy-gui.cs` | 3,136 | `AppVersion`, `ProgressForm`, `MainForm`: everything except Files |
-| `FileExplorer.cs` | 1,652 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
+| `scrcpy-gui.cs` | 3,088 | `AppVersion`, `ProgressForm`, `MainForm`: everything except Files |
+| `FileExplorer.cs` | 1,650 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
 | `build-gui.bat` / `build-gui.sh` | | Build both executables (Windows `csc` / Mono `mcs`) |
 | `build-msi.bat`, `scrcpy-gui.wxs` | | MSI installer, WiX v5; reads the version from `AppVersion` |
 | `.github/workflows/build.yml` | | Builds every pull request on Windows |
@@ -42,21 +43,21 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 |---|---|
 | Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (302 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
 | Platform and tool paths | `IsWindows`, `FindOnPath`, `ResolveTool`, `ResolveToolPaths`, `ToolNamesText`, `CanAutoDownloadDeps`, `ManualInstallText` |
-| Start-up | `OnFormLoad` (101 lines): first-run note, bookmarks, dependency check and download consent on a thread, then refresh and monthly update check |
-| Dependencies and updates | `DepsNeeded`, `CheckOnly`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion`, `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
+| Start-up | `OnFormLoad` (99 lines): first-run note, bookmarks, dependency check and download consent on a thread, then refresh and monthly update check |
+| Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion`, `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
 | Running tools | `RunTool`, `LogTool`, `Adb`; `AdbBytes` |
 | Devices and network | `ListDevices` (one thread per device), `ConnectedSerials`, `ProbeDevice`, `ReachableAll` (one thread per IP), `Reachable` (ping 1.5 s), `SameSubnet`, `DetectIp` (wlan0, then tun0), `LogPcSubnets` |
 | Connecting | `TcpConnect`, `Acquire` (codes 0 / 3 unreachable / 4 refused), `ExplainAcquire`, `AcquireSmart`, `Promote`; `ResolveLaunchSerial`: the reach steps R1–R6 |
 | Launching | `LaunchScrcpy`: builds every scrcpy command line and watches the first 2.5 s; `ModeArgs`, `DexArgs`; `LaunchSelected`; `PickTarget`; `MirrorBookmark`; `OnConnectAll`; `RecordLast`, `ReconnectLast` |
 | Sessions and kill | `Sessions`, `WinText`, `VdFreeSlot`, `KillByTitle`, `KillSession`, `KillLabel`, `KillAll`, `ScrcpyProcs`; `OnKillSelectedSession`, `OnKillDevice` |
 | Layout | `SaveAllGeometry`, `FlashSave`, `SaveGeometryFor`; `GeomKey` |
-| Bookmarks | `BmLoad`, `BmLoadLocked`, `BmSave`, `BmUpdate`, `BmNameValid`, `IpValid`, `BmAdd` ×3, `BmLabelForIp`, `LabelForDevice`, `BmLabelForSerial`; list painting `PaintBookmarks` ×2 … `FitBookmarkColumns`; `OnBmAdd`, `BuildBmContextMenu`, `OnBmMouseDoubleClick`, `OnBmConnectMirror`, edit in place `BmBeginEdit` / `OnBmEditKey` / `BmEditCommit`, `OnBmRemove`; drag and drop `OnDeviceItemDrag`, `OnBmDragEnter`, `OnBmDragDrop`, `OnBookmarkDevice`, `BookmarkDevice`, `AutoName` |
+| Bookmarks | `BmLoad`, `BmLoadLocked`, `BmSave`, `BmUpdate`, `BmNameValid`, `IpValid`, `BmAdd` ×2, `BmLabelForIp`, `LabelForDevice`, `BmLabelForSerial`; list painting `PaintBookmarks` ×2 … `FitBookmarkColumns`; `OnBmAdd`, `BuildBmContextMenu`, `OnBmMouseDoubleClick`, `OnBmConnectMirror`, edit in place `BmBeginEdit` / `OnBmEditKey` / `BmEditCommit`, `OnBmRemove`; drag and drop `OnDeviceItemDrag`, `OnBmDragEnter`, `OnBmDragDrop`, `OnBookmarkDevice`, `BookmarkDevice`, `AutoName` |
 | Background work and status | `RunBg`, `ShowIdleOrBusy`, `SetBusy`, `AppendOutput`, `LogLine`, `UpdateAdbStatus` |
 | Refresh | `RefreshAll` (124 lines): devices, bookmark model/serial update, layout key moves, sessions, reachability, then repaint; `EndRefresh` |
 | Settings | `LoadPref`, `WritePref`, `OnSaveSettings` |
 | Crop | `OnBmCrop`, `CropDialogAndApply`, `CropDialog`, `ParseCrop` |
 | Files entry | `OpenFiles` |
-| Dialogs | `Prompt` ×2 |
+| Dialogs | `Prompt` |
 
 ## `FileExplorer.cs` by area
 
@@ -114,12 +115,10 @@ Five separate pieces of code, each with its own timeout and error handling.
 
 ## Found while reading (input for phase 3)
 
+Unused and unreachable code and the stale header were removed in #22.
+
 | What | Where |
 |---|---|
-| Never called | `DeviceListed`; `BmAdd(name, ip, model)` overload |
-| Never reached | `OpenFiles` device-row branch: only `OpenFiles(true)` is called |
-| Does nothing | `CheckOnly` returns true; `Prompt(label, initial)` is only called with `""` |
 | Duplicated | platform check (three copies); `Prompt` (one per file); IP checks `IpValid` (Add) and `IPAddress.TryParse` (Edit IP); "`[label] role`" title built in four places |
 | Empty `catch { }` | 24 in `scrcpy-gui.cs`, 14 in `FileExplorer.cs` |
-| Methods over 60 lines | `BuildUi` 302, `RefreshAll` 124, `OnFormLoad` 101, `LoadPref` 82, `DownloadDeps` 82, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |
-| Stale header | the `scrcpy-gui.cs` header describes the batch-file "engine" and "VBS retired" |
+| Methods over 60 lines | `BuildUi` 302, `RefreshAll` 124, `OnFormLoad` 99, `LoadPref` 82, `DownloadDeps` 82, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |

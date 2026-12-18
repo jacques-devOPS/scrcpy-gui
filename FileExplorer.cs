@@ -175,11 +175,10 @@ namespace ScrcpyGui
             public override string ToString() { return Label; }
         }
 
-        public FileExplorerForm(string adb, string devSerial, string label)
+        public FileExplorerForm(string adb, string label)
         {
             adbPath = adb;
-            serial = devSerial;
-            deviceLabel = string.IsNullOrEmpty(label) ? devSerial : label;
+            deviceLabel = label;
 
             Text = "Files - " + deviceLabel;
             Width = 1100;
@@ -193,9 +192,8 @@ namespace ScrcpyGui
                 FillLocalPlaces();
                 FillDevPlaces();
                 NavigateLocal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), true);
-                gbDev.Enabled = serial != null;
-                if (serial != null) NavigateDevice("/sdcard", true);
-                else SetBusy(true, "Connecting to " + deviceLabel + "...");
+                gbDev.Enabled = false;
+                SetBusy(true, "Connecting to " + deviceLabel + "...");
             };
             FormClosed += delegate
             {
