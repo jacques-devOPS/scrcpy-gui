@@ -201,7 +201,7 @@ namespace ScrcpyGui
                 StopDropWatch();
                 // staging area for Explorer drag-out; best-effort cleanup
                 try { if (tempDir != null && Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
-                catch { }
+                catch { }   // a file Explorer still holds stays; the next close removes it
             };
         }
 
@@ -545,7 +545,7 @@ namespace ScrcpyGui
                 var parent = Directory.GetParent(txtLocalPath.Text);
                 if (parent != null) NavigateLocal(parent.FullName, true);
             }
-            catch { }
+            catch { }   // no valid path in the box: stay where we are
         }
 
         void OnLocalActivate(object sender, EventArgs e)
@@ -762,7 +762,7 @@ namespace ScrcpyGui
         {
             if (paths.Count == 0) return;
             try { Clipboard.SetText(string.Join(Environment.NewLine, paths)); }
-            catch { }
+            catch (Exception ex) { SetStatus("Could not copy to the clipboard: " + ex.Message); }
         }
 
         // Minimal text prompt - WinForms has none built in.
@@ -935,7 +935,7 @@ namespace ScrcpyGui
             foreach (var w in dropWatchers)
             {
                 try { w.EnableRaisingEvents = false; w.Dispose(); }
-                catch { }
+                catch { }   // closing anyway
             }
             dropWatchers.Clear();
         }
@@ -1025,7 +1025,7 @@ namespace ScrcpyGui
                 foreach (var p in activeProcs)
                 {
                     try { if (!p.HasExited) p.Kill(); }
-                    catch { }
+                    catch { }   // ended between the check and the kill
                 }
             }
             SetStatus("cancelling...");
@@ -1189,7 +1189,7 @@ namespace ScrcpyGui
                 foreach (var de in ParseLs(outp, dir == "/" ? "/" : dir.TrimEnd('/')))
                     map[de.Name] = de;
             }
-            catch { }
+            catch { }   // only when adb cannot start: the upload cannot start it either, so nothing is overwritten
             cache[dir] = map;
             return map;
         }
@@ -1207,7 +1207,7 @@ namespace ScrcpyGui
                 if (File.Exists(path)) return File.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm");
                 if (Directory.Exists(path)) return Directory.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm");
             }
-            catch { }
+            catch { }   // the conflict dialog shows the date blank
             return "";
         }
 
@@ -1289,7 +1289,7 @@ namespace ScrcpyGui
                 // -a: pull keeps the device file's modification time instead of stamping
                 // the copy time, so conflict dates compare real ages
                 string opts = it.Verb == "pull" ? " -a" : "";
-                int code = RunAdbStream(it.Verb + opts + " " + Arg(it.Src) + " " + Arg(target), null, out tail);
+                int code = RunAdbStream(it.Verb + opts + " " + Arg(it.Src) + " " + Arg(target), out tail);
                 if (code == 0) it.State = 2;
                 else { it.Error = cancelXfer ? "cancelled" : LastLine(tail); it.State = 3; }
             }
@@ -1460,7 +1460,7 @@ namespace ScrcpyGui
                 foreach (string f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
                 {
                     try { sum += new FileInfo(f).Length; }
-                    catch { }
+                    catch { }   // a vanished or unreadable file is left out of the size shown
                 }
                 return sum;
             }
@@ -1487,7 +1487,7 @@ namespace ScrcpyGui
         void UI(Action a)
         {
             try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); }
-            catch { }
+            catch { }   // window closed: nothing to update
         }
 
         // File or folder name from either a Windows or a device path.
@@ -1498,9 +1498,9 @@ namespace ScrcpyGui
             return i >= 0 ? p.Substring(i + 1) : p;
         }
 
-        // Run adb, reporting every output chunk live. adb writes progress as
+        // Run adb and collect its output. adb writes progress as
         // carriage-return updates during big transfers, so split on \r and \n.
-        int RunAdbStream(string args, Action<string> onChunk, out string tail)
+        int RunAdbStream(string args, out string tail)
         {
             var psi = new ProcessStartInfo
             {
@@ -1517,8 +1517,8 @@ namespace ScrcpyGui
             using (var p = Process.Start(psi))
             {
                 lock (activeProcs) activeProcs.Add(p);
-                var t1 = new Thread(delegate () { Drain(p.StandardOutput, onChunk, all, sync); });
-                var t2 = new Thread(delegate () { Drain(p.StandardError, onChunk, all, sync); });
+                var t1 = new Thread(delegate () { Drain(p.StandardOutput, all, sync); });
+                var t2 = new Thread(delegate () { Drain(p.StandardError, all, sync); });
                 t1.IsBackground = true;
                 t2.IsBackground = true;
                 t1.Start();
@@ -1532,7 +1532,7 @@ namespace ScrcpyGui
             }
         }
 
-        static void Drain(StreamReader r, Action<string> onChunk, StringBuilder all, object sync)
+        static void Drain(StreamReader r, StringBuilder all, object sync)
         {
             var cur = new StringBuilder();
             int ch;
@@ -1545,7 +1545,6 @@ namespace ScrcpyGui
                     string s = cur.ToString();
                     cur.Length = 0;
                     lock (sync) { all.AppendLine(s); }
-                    if (onChunk != null) { try { onChunk(s); } catch { } }
                 }
                 else cur.Append(c);
             }
@@ -1553,7 +1552,6 @@ namespace ScrcpyGui
             {
                 string s = cur.ToString();
                 lock (sync) { all.AppendLine(s); }
-                if (onChunk != null) { try { onChunk(s); } catch { } }
             }
         }
 
@@ -1608,6 +1606,7 @@ namespace ScrcpyGui
                 // Drain stderr on its own thread: reading the two pipes one
                 // after the other deadlocks once the unread one fills up.
                 string errText = "";
+                // A read that fails means the process was killed (Cancel); the exit code reports it.
                 var te = new Thread(delegate () { try { errText = p.StandardError.ReadToEnd(); } catch { } });
                 te.IsBackground = true;
                 te.Start();
