@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.57
+
+### Changed
+- **Failures that were silent now say so** (#26). In the console and status line: the data folder could not be created, the device list or one device could not be read, a ping failed, a scrcpy window could not be ended, or `pref.ini` could not be saved. In Files, the status says when Copy path could not use the clipboard. Nothing changes while everything works.
+
 ## 1.1.56
 
 ### Changed
