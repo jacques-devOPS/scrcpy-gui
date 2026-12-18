@@ -27,7 +27,7 @@ Each pull request removes more lines than it adds. Items from `docs/architecture
 
 | Item | Status |
 |---|---|
-| Remove unused and unreachable code; stale header | to design |
+| Remove unused and unreachable code; stale header | #22, PR #23 |
 | Every empty `catch { }` logs or says why it is safe | to design |
 
 ## Phase 4. Refactor
