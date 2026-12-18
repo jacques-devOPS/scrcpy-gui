@@ -1,8 +1,8 @@
 # How it works: module map
 
 What each part of the code does, where it lives and who calls it. Facts read from the code,
-not designs. Everything here was read at `e27fdcc` (v1.1.55); line numbers refer to `81caea1`
-(after #22). When a pull request changes a module, it corrects that module's section here.
+not designs. Read at `e27fdcc` (v1.1.55) and corrected for #22; line numbers refer to `81caea1`.
+When a pull request changes a module, it corrects that module's section here.
 Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 ## Files

@@ -2162,7 +2162,7 @@ namespace ScrcpyGui
                 string ip = lvBookmarks.SelectedItems[0].SubItems[1].Text;
                 // Same reach as Mirror (ping first, then USB), on the shared
                 // worker; the window opens at once and shows that it is connecting.
-                // fx is assigned before the Connected callback can run (both on this thread).
+                // fx is assigned and its Load has run before the Connected callback can run (both on this thread).
                 FileExplorerForm fx = null;
                 if (RunBg("files " + label, delegate
                 {
