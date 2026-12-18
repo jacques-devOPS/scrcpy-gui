@@ -8,7 +8,7 @@ The code is LLM-generated; see the README.
 
 ---
 
-## Unreleased
+## 1.1.56
 
 ### Changed
 - Unused and unreachable code removed; the app works as before (#22). One console message is reworded: Files with no bookmark selected now says "Select a bookmark first."
