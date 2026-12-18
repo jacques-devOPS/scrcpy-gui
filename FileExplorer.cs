@@ -201,7 +201,7 @@ namespace ScrcpyGui
                 StopDropWatch();
                 // staging area for Explorer drag-out; best-effort cleanup
                 try { if (tempDir != null && Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
-                catch { }   // a file Explorer still holds stays; the next close removes it
+                catch { }   // a file Explorer still holds stays until a later Files window that drags out closes
             };
         }
 
@@ -935,7 +935,7 @@ namespace ScrcpyGui
             foreach (var w in dropWatchers)
             {
                 try { w.EnableRaisingEvents = false; w.Dispose(); }
-                catch { }   // closing anyway
+                catch { }   // the watcher is dropped either way
             }
             dropWatchers.Clear();
         }
@@ -1189,7 +1189,7 @@ namespace ScrcpyGui
                 foreach (var de in ParseLs(outp, dir == "/" ? "/" : dir.TrimEnd('/')))
                     map[de.Name] = de;
             }
-            catch { }   // only when adb cannot start: the upload cannot start it either, so nothing is overwritten
+            catch { }   // only when adb cannot start: the transfer cannot start it either, so nothing is overwritten
             cache[dir] = map;
             return map;
         }
@@ -1606,7 +1606,7 @@ namespace ScrcpyGui
                 // Drain stderr on its own thread: reading the two pipes one
                 // after the other deadlocks once the unread one fills up.
                 string errText = "";
-                // A read that fails means the process was killed (Cancel); the exit code reports it.
+                // Cannot fail in practice (a closed pipe reads as end of stream); stderr would stay empty and the exit code still reports.
                 var te = new Thread(delegate () { try { errText = p.StandardError.ReadToEnd(); } catch { } });
                 te.IsBackground = true;
                 te.Start();

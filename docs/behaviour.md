@@ -62,7 +62,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | # | Do | Expect |
 |---|---|---|
 | D1 | Devices >> | A 700 px panel opens on the right and the window widens; "<< Devices" closes it. |
-| D2 | Refresh | One row per adb device in the "device" state (unauthorised and offline phones are not listed): Type (USB/WIFI), Serial, Model, IP, Comment. A USB phone's IP comes from wlan0 (global address first), else tun0. Comment: grey "no IP - phone WiFi off", green "wireless ready" (same subnet or ping answers), red "PC cannot reach this IP". Failures, in the console and status line: "[serial] could not be read: <reason>" for one device, "Device list failed: <reason>" for the whole list, "Ping <ip> failed: <reason>". |
+| D2 | Refresh | One row per adb device in the "device" state (unauthorised and offline phones are not listed): Type (USB/WIFI), Serial, Model, IP, Comment. A USB phone's IP comes from wlan0 (global address first), else tun0. Comment: grey "no IP - phone WiFi off", green "wireless ready" (same subnet or ping answers), red "PC cannot reach this IP". Failures, in the console and status line: "[adb serial] could not be read: <reason>" for one device, "Device list failed: <reason>" for the whole list, "Ping <ip> failed: <reason>". |
 | D3 | Mirror, or double-click a row | WiFi row: mirrored. USB row whose IP is reachable: promoted to wireless, then mirrored over WiFi; if that fails, over the cable. Intended: wireless is preferred, the cable is the fallback. |
 | D4 | Mirror or DeX display, nothing selected | The picker from B12. |
 | D5 | DeX display | As D3, but a DeX window in the lowest free VD slot (`[label] VD1` to `VD3`). A fourth: "already runs 3 virtual displays. Close one first." |
@@ -71,7 +71,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | D8 | Kill selected | That one window's scrcpy process ends. Kill selected or Kill device with no session row selected: "Select a session row." |
 | D9 | Kill device | Every window whose title starts with `[label]` ends. |
 | D10 | Kill all | Every `scrcpy.exe` ends. Confirmation asked only when more than one runs. Intended: Kill all is global. Whether it also restarts adb: #20. |
-| D11 | Kill selected, Kill device or Kill all, and a scrcpy cannot be ended | Console and status line: "Could not end scrcpy (process N): <reason>". A scrcpy that ended on its own meanwhile: no message. |
+| D11 | Kill selected, Kill device, Kill all, or Crop closing a Mirror window, and a scrcpy cannot be ended | Console and status line: "Could not end scrcpy (process N): <reason>". A scrcpy that had already ended: no message. One ending at that very moment can still show "Access is denied". |
 
 ## M. Mirror and DeX windows
 
@@ -89,7 +89,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | # | Do | Expect |
 |---|---|---|
 | L1 | Save layout with windows open | Position and size of every open Mirror window, and of one DeX window per phone (lowest slot), saved in `pref.ini` `[geometry]`: under the bookmark's hardware serial when known, else the bookmark name, else the window's label (a phone with no bookmark); DeX with `|DeX` added. |
-| L2 | Look at the button | Shows "Saved N", "None open" or "Not saved" for about 1.8 s; the status line keeps the message. |
+| L2 | Look at the button | Shows "Saved N", "None open" or "Not saved" for about 1.8 s; the status line keeps the message. `pref.ini` cannot be written: "Not saved" and the S5 message. |
 | L3 | Save layout with a window minimised | That window skipped: "looks minimized - restore it before saving." |
 | L4 | Open a window after saving | Mirror opens at its layout; every DeX slot opens at the phone's DeX layout. |
 | L5 | A bookmark gains its serial | Its saved layout and crop move from the name to the serial. |
@@ -124,7 +124,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | F9 | Copy onto an existing name | Dialog with both sizes and dates, newer marked: Overwrite, Rename (`name (1).ext`), Skip; "Apply to all conflicts in this transfer". |
 | F10 | New folder... | Created in the current folder; names with `/` or `\` ignored. |
 | F11 | Delete... | Confirmation. Local: deleted permanently, not to the Recycle Bin. Device: `rm -rf`. |
-| F12 | Copy path | Selected paths to the clipboard. Clipboard held by another program: status "Could not copy to the clipboard: <reason>". |
+| F12 | Copy path | Selected paths to the clipboard. Clipboard held by another program: status "Could not copy to the clipboard: <reason>", while no transfer runs (a transfer's progress replaces it). |
 | F13 | Device listing | Symbolic links shown as folders. |
 | F14 | The phone stops answering during a listing, New folder or Delete | **Decided:** the single process runner of phase 4 brings a time limit. |
 | F15 | Navigate the device side while it is listing, creating or deleting | Ignored, no message. |
@@ -138,7 +138,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | S2 | Change something, do not save | Used by the next launch (M2, M3); lost at the next start. The Save button is intended. Whether unsaved changes apply: **pending**, #21. |
 | S3 | Save settings | Resolution must be WxH and dpi a whole number, else a message and nothing saved. Written to `pref.ini`. |
 | S4 | Check for scrcpy updates | Always reports: up to date, cannot reach GitHub, or offers the newer version. Update refused while any scrcpy window or Files window is open ("Nothing was changed"). Otherwise stops the adb server, downloads, replaces the files, reports. Linux: "On Linux, update scrcpy and adb with your package manager." scrcpy missing: "scrcpy is not installed yet." |
-| S5 | Save settings when `pref.ini` cannot be written | Console and status line: "Could not save pref.ini: <reason>". The settings stay in use until the app closes and are lost at the next start (S2). |
+| S5 | Save settings when `pref.ini` cannot be written | Console and status line: "Could not save pref.ini: <reason>", and no "Settings saved" line. The settings stay in use until the app closes and are lost at the next start (S2). |
 
 ## T. Reconnect
 

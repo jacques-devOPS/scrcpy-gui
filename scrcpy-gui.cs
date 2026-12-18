@@ -1431,8 +1431,8 @@ namespace ScrcpyGui
                         LogLine("[" + label + "] " + role + ": scrcpy closed at once (exit code " + proc.ExitCode
                               + "). Tick \"Show scrcpy console\" in Settings and launch again to see the reason.");
                 }
-                catch { }   // the process is gone: no exit code to report
-                finally { try { proc.Dispose(); } catch { } }   // nothing left to release
+                catch { }   // exit code unreadable: nothing to report
+                finally { try { proc.Dispose(); } catch { } }   // the watch is over either way
             });
             watch.IsBackground = true;
             watch.Start();
@@ -1475,7 +1475,7 @@ namespace ScrcpyGui
                 FlashSave("None open", "Nothing to save - no mirror or DeX windows are open.");
                 return;
             }
-            WritePref();
+            if (!WritePref()) { FlashSave("Not saved", "Layouts not saved: " + PrefFile + " could not be written."); return; }
             string msg = saved + " layout" + (saved == 1 ? "" : "s") + " saved"
                        + (skipped > 0 ? ", " + skipped + " skipped" : "");
             AppendOutput(msg + ".\r\n");
@@ -1544,7 +1544,7 @@ namespace ScrcpyGui
             var list = new List<string[]>();
             if (!IsWindows()) return list;   // window enumeration is Win32; see README (Linux)
             var scrcpyPids = new HashSet<uint>();
-            foreach (var p in ScrcpyProcs()) { try { scrcpyPids.Add((uint)p.Id); } catch { } }   // ended between listing and reading
+            foreach (var p in ScrcpyProcs()) scrcpyPids.Add((uint)p.Id);
             EnumWindows(delegate (IntPtr hwnd, IntPtr lp)
             {
                 if (!IsWindowVisible(hwnd)) return true;
@@ -1619,7 +1619,8 @@ namespace ScrcpyGui
         }
 
         // End one scrcpy and say so when it cannot be ended. One that has
-        // already ended is not an error.
+        // already ended is not an error; one ending at that very moment can
+        // still be reported ("Access is denied").
         void EndScrcpy(Process p)
         {
             try { p.Kill(); }
@@ -2878,7 +2879,8 @@ namespace ScrcpyGui
         }
 
         // Writes the whole pref.ini from cached values. Safe from any thread.
-        void WritePref()
+        // Returns false, after logging why, when pref.ini could not be written.
+        bool WritePref()
         {
             lock (prefLock)
             {
@@ -2902,8 +2904,8 @@ namespace ScrcpyGui
                 foreach (var kv in mirrorGeom) sb.AppendLine(kv.Key + "=" + kv.Value);
                 sb.AppendLine("[crop]");
                 foreach (var kv in mirrorCrop) sb.AppendLine(kv.Key + "=" + kv.Value);
-                try { File.WriteAllText(Path.Combine(baseDir, PrefFile), sb.ToString()); }
-                catch (Exception ex) { LogLine("Could not save " + PrefFile + ": " + ex.Message); }
+                try { File.WriteAllText(Path.Combine(baseDir, PrefFile), sb.ToString()); return true; }
+                catch (Exception ex) { LogLine("Could not save " + PrefFile + ": " + ex.Message); return false; }
             }
         }
 
@@ -2933,8 +2935,7 @@ namespace ScrcpyGui
             prefDexFlex = chkDexFlex.Checked ? "1" : "0";
             prefHwDec = chkHwDec.Checked ? "1" : "0";
             prefRenderFit = SelectedRenderFit();
-            WritePref();
-            AppendOutput("Settings saved to pref.ini.\r\n");
+            if (WritePref()) AppendOutput("Settings saved to pref.ini.\r\n");
         }
 
         // ==================================================== Crop (draw the region on a still)

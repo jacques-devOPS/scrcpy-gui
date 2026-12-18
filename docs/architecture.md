@@ -10,7 +10,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 | Path | Lines | Role |
 |---|---|---|
-| `scrcpy-gui.cs` | 3,111 | `AppVersion`, `ProgressForm`, `MainForm`: everything except Files |
+| `scrcpy-gui.cs` | 3,112 | `AppVersion`, `ProgressForm`, `MainForm`: everything except Files |
 | `FileExplorer.cs` | 1,649 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
 | `build-gui.bat` / `build-gui.sh` | | Build both executables (Windows `csc` / Mono `mcs`) |
 | `build-msi.bat`, `scrcpy-gui.wxs` | | MSI installer, WiX v5; reads the version from `AppVersion` |
@@ -29,7 +29,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | File | Format | Read / written by |
 |---|---|---|
 | `bookmarks.txt` | One line per bookmark: `name|ip[|model[|serial]]` | `BmLoadLocked`; `BmSave` writes a temp file and swaps it in, 3 tries |
-| `pref.ini` | `[settings]`, `[last]`, `[geometry]`, `[crop]` | `LoadPref`; `WritePref` rewrites the whole file; a failure is logged |
+| `pref.ini` | `[settings]`, `[last]`, `[geometry]`, `[crop]` | `LoadPref`; `WritePref` rewrites the whole file; a failure is logged and returned, so Save settings and Save layout do not report success |
 | `scrcpy-auto.zip`, `temp_extract_*` | Download and extraction scratch | `DownloadDeps`, deleted after |
 
 `[settings]` keys: `use_console`, `dex_resolution`, `dex_dpi`, `session_mode`, `audio`,
