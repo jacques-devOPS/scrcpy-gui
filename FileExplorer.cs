@@ -1182,14 +1182,12 @@ namespace ScrcpyGui
             Dictionary<string, DevEntry> map;
             if (cache.TryGetValue(dir, out map)) return map;
             map = new Dictionary<string, DevEntry>();
-            try
-            {
-                string outp, err;
-                RunAdb(Sh("ls -la " + ShQ(dir == "/" ? "/" : dir.TrimEnd('/') + "/")), out outp, out err);
-                foreach (var de in ParseLs(outp, dir == "/" ? "/" : dir.TrimEnd('/')))
-                    map[de.Name] = de;
-            }
-            catch { }   // only when adb cannot start: the transfer cannot start it either, so nothing is overwritten
+            // A failed listing leaves the map empty. If adb could not start, the transfer
+            // that follows fails the same way, so nothing is overwritten (#29).
+            string outp, err;
+            RunAdb(Sh("ls -la " + ShQ(dir == "/" ? "/" : dir.TrimEnd('/') + "/")), out outp, out err);
+            foreach (var de in ParseLs(outp, dir == "/" ? "/" : dir.TrimEnd('/')))
+                map[de.Name] = de;
             cache[dir] = map;
             return map;
         }

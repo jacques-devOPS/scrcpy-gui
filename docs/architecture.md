@@ -11,7 +11,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | Path | Lines | Role |
 |---|---|---|
 | `scrcpy-gui.cs` | 3,112 | `AppVersion`, `ProgressForm`, `MainForm`: everything except Files |
-| `FileExplorer.cs` | 1,659 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
+| `FileExplorer.cs` | 1,657 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
 | `build-gui.bat` / `build-gui.sh` | | Build both executables (Windows `csc` / Mono `mcs`) |
 | `build-msi.bat`, `scrcpy-gui.wxs` | | MSI installer, WiX v5; reads the version from `AppVersion` |
 | `.github/workflows/build.yml` | | Builds every pull request on Windows |
