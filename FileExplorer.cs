@@ -1514,7 +1514,12 @@ namespace ScrcpyGui
             var all = new StringBuilder();
             object sync = new object();
             if (cancelXfer) { tail = "cancelled"; return -1; }
-            using (var p = Process.Start(psi))
+            // A failed start is returned, not thrown: this runs on a worker thread,
+            // where an exception nothing catches closes the app (#29).
+            Process p;
+            try { p = Process.Start(psi); }
+            catch (Exception ex) { tail = "adb could not start: " + ex.Message; return -1; }
+            using (p)
             {
                 lock (activeProcs) activeProcs.Add(p);
                 var t1 = new Thread(delegate () { Drain(p.StandardOutput, all, sync); });
@@ -1601,7 +1606,12 @@ namespace ScrcpyGui
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
-            using (var p = Process.Start(psi))
+            // A failed start is returned, not thrown: callers run on worker threads,
+            // where an exception nothing catches closes the app (#29).
+            Process p;
+            try { p = Process.Start(psi); }
+            catch (Exception ex) { stdout = ""; stderr = "adb could not start: " + ex.Message; return -1; }
+            using (p)
             {
                 // Drain stderr on its own thread: reading the two pipes one
                 // after the other deadlocks once the unread one fills up.
