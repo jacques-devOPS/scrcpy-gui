@@ -41,7 +41,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.57";
+        public const string GuiVersion = "1.1.58";
     }
 
     // Small always-on-top progress window for the first-run download.

@@ -1,9 +1,9 @@
 # How it works: module map
 
 What each part of the code does, where it lives and who calls it. Facts read from the code,
-not designs. Read at `e27fdcc` (v1.1.55), corrected for #22 and #26. Methods are named, not
-numbered, so the map holds as lines move. When a pull request changes a module, it corrects
-that module's section here.
+not designs. Read at `e27fdcc` (v1.1.55), corrected for #22, #26 and #29. Methods are named,
+not numbered, so the map holds as lines move. When a pull request changes a module, it
+corrects that module's section here.
 Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 ## Files
@@ -11,7 +11,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | Path | Lines | Role |
 |---|---|---|
 | `scrcpy-gui.cs` | 3,112 | `AppVersion`, `ProgressForm`, `MainForm`: everything except Files |
-| `FileExplorer.cs` | 1,649 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
+| `FileExplorer.cs` | 1,657 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
 | `build-gui.bat` / `build-gui.sh` | | Build both executables (Windows `csc` / Mono `mcs`) |
 | `build-msi.bat`, `scrcpy-gui.wxs` | | MSI installer, WiX v5; reads the version from `AppVersion` |
 | `.github/workflows/build.yml` | | Builds every pull request on Windows |
@@ -81,8 +81,8 @@ Five separate pieces of code, each with its own timeout and error handling.
 | `RunTool` / `Adb` | scrcpy-gui.cs | 15 s (`Adb`), caller-set otherwise | stdout + stderr as one string, echoed to the console | `null` on any failure or timeout | every adb call in the main window; `scrcpy --version`; PowerShell unzip |
 | `AdbBytes` | scrcpy-gui.cs | 15 s | raw bytes | `null` | crop screenshot |
 | `LaunchScrcpy` | scrcpy-gui.cs | none (window stays open) | none | exit code logged if non-zero within 2.5 s | every scrcpy window |
-| `RunAdb` | FileExplorer.cs | **none** | stdout and stderr separately | exit code; exceptions not caught | Files: `ls`, `mkdir`, `rm`, `stat`, `du` |
-| `RunAdbStream` | FileExplorer.cs | none; killed by Cancel | text | exit code; exceptions not caught | Files: `pull`, `push` |
+| `RunAdb` | FileExplorer.cs | **none** | stdout and stderr separately | exit code; adb that cannot start: -1, stderr "adb could not start: <reason>" | Files: `ls`, `mkdir`, `rm`, `stat`, `du` |
+| `RunAdbStream` | FileExplorer.cs | none; killed by Cancel | text | exit code; adb that cannot start: -1, text "adb could not start: <reason>" | Files: `pull`, `push` |
 
 ## Windows-only code
 
