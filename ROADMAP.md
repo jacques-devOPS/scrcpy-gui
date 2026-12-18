@@ -1,56 +1,21 @@
 # Roadmap
 
-Work planned for scrcpy GUI. Every item is a GitHub issue; the issue is where details and
-decisions live. One branch and one pull request per issue; the pull request says `Closes #n`,
-so merging it closes the issue. Method: `CLAUDE.md`.
+The plan for scrcpy GUI, in order. The plan itself is
+[issue #13](https://github.com/jacques-devOPS/scrcpy-gui/issues/13); open work and its
+status live in the [GitHub issues](https://github.com/jacques-devOPS/scrcpy-gui/issues).
+Method: `CLAUDE.md`.
 
-**Feature freeze** until phase 4 is done (#13). Bug fixes only, and only on approved designs.
+**Feature freeze** until phase 4 is done. Bug fixes only, and only on approved designs.
 
-## Phase 1. Repository and process
+1. **Repository and process.** Working method, templates, build on GitHub.
+2. **Document, no code.** Behaviour list, module map, glossary. The maintainer marks every
+   check in `docs/behaviour.md`; wrong and unsure ones become issues.
+3. **Cleanup.** Items from `docs/architecture.md`, "Found while reading": remove unused and
+   unreachable code and the stale header; every empty `catch { }` logs or says why it is
+   safe.
+4. **Refactor.** One seam per pull request, no behaviour change, each tested against
+   `docs/behaviour.md`: one way to run adb and scrcpy, replacing the five; split
+   `scrcpy-gui.cs` by area, with Windows-only calls behind one interface; break up the
+   methods over 60 lines.
 
-| Item | Status |
-|---|---|
-| Working method, templates, build on GitHub, module notes | done (PR #5) |
-| Link and describe every pull request or issue mentioned | #10 open |
-
-## Phase 2. Document, no code
-
-| Item | Status |
-|---|---|
-| Behaviour list, module map, glossary | #14, PR #15 |
-| Maintainer marks every check in `docs/behaviour.md`; wrong and unsure ones become issues | after merge |
-
-## Phase 3. Cleanup
-
-Each pull request removes more lines than it adds. Items from `docs/architecture.md`,
-"Found while reading".
-
-| Item | Status |
-|---|---|
-| Remove unused and unreachable code; stale header | #22, PR #23 |
-| Every empty `catch { }` logs or says why it is safe | to design |
-
-## Phase 4. Refactor
-
-One seam per pull request, no behaviour change, each tested against `docs/behaviour.md`.
-
-| Item | Status |
-|---|---|
-| One way to run adb and scrcpy, replacing the five | to design |
-| Split `scrcpy-gui.cs` by area; Windows-only calls behind one interface | to design |
-| Break up the methods over 60 lines | to design |
-
-## Bugs waiting for the cleaned code
-
-| Item | Status |
-|---|---|
-| DeX does not open after Save layout when Flex is on | #11 (PR #12 on hold) |
-| Saved layout grows a little at each save and reopen | #8 |
-
-## Done before the plan
-
-| Item | Status |
-|---|---|
-| Crop region drawn on a screenshot | done (PR #2) |
-| Saved layout for DeX windows | done (PR #6) |
-| Files opens at once and reaches the phone like Mirror does | done (PR #7) |
+Bugs that wait for the cleaned code stay open as issues until phase 4 is done.

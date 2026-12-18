@@ -14,10 +14,6 @@ labels: "type: feature"
 
 ## Removes
 
-## Budget
-
-<!-- Added lines in *.cs. -->
-
 ## Tests
 
 <!-- Numbered runtime checks on Windows. -->
