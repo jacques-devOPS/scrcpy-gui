@@ -41,7 +41,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.56";
+        public const string GuiVersion = "1.1.57";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -208,7 +208,7 @@ namespace ScrcpyGui
             // roaming application data folder, so the executable itself can
             // run from anywhere.
             baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "scrcpyGUI");
-            try { Directory.CreateDirectory(baseDir); } catch { }
+            try { Directory.CreateDirectory(baseDir); } catch { }   // reported by OnFormLoad when the folder is missing
 #else
             baseDir = AppDomain.CurrentDomain.BaseDirectory;
 #endif
@@ -216,7 +216,7 @@ namespace ScrcpyGui
             Text = "scrcpy Manager GUI v" + AppVersion.GuiVersion;
             Height = DefaultHeight;   // console starts collapsed
             StartPosition = FormStartPosition.CenterScreen;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }   // the window keeps the default icon
             BuildUi();
             // The button widths are known only once the buttons exist: size
             // the window to the narrowest width that keeps all five on one row.
@@ -647,7 +647,7 @@ namespace ScrcpyGui
                     string f = Path.Combine(dir, name);
                     if (File.Exists(f)) return f;
                 }
-                catch { }
+                catch { }   // a malformed PATH entry is skipped
             }
             return null;
         }
@@ -711,6 +711,7 @@ namespace ScrcpyGui
         {
             AppendOutput("scrcpy GUI v" + AppVersion.GuiVersion + " - by JS (free & open source)\r\n");
             AppendOutput("Data folder: " + baseDir + "\r\n");
+            if (!Directory.Exists(baseDir)) AppendOutput("Data folder could not be created: " + baseDir + "\r\n");
             bool firstRun = !File.Exists(Path.Combine(baseDir, PrefFile));
             LoadPref();
             if (firstRun)
@@ -879,6 +880,7 @@ namespace ScrcpyGui
             progress("Extracting...", -1);
             try
             {
+                // A scrcpy that keeps running makes the copy below fail, logged as "Extract failed".
                 foreach (var p in Process.GetProcessesByName("scrcpy")) { try { p.Kill(); } catch { } }
                 string tmp = Path.Combine(baseDir, "temp_extract_" + new Random().Next(10000, 99999));
                 if (!ExtractZip(zip, tmp)) throw new Exception("PowerShell extraction failed.");
@@ -1119,6 +1121,7 @@ namespace ScrcpyGui
                     p.ErrorDataReceived += delegate (object s, DataReceivedEventArgs d) { if (d.Data != null) se.AppendLine(d.Data); };
                     p.BeginOutputReadLine();
                     p.BeginErrorReadLine();
+                    // A kill that fails means it ended at the timeout; null either way.
                     if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } return null; }
                     p.WaitForExit();
                     string outp = so.ToString();
@@ -1143,7 +1146,7 @@ namespace ScrcpyGui
                         AppendOutput(outp.Trim().Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n");
                 }));
             }
-            catch { }
+            catch { }   // window closed: nothing to show
         }
 
         string Adb(string args) { return RunTool(adbPath, args, 15000); }
@@ -1162,7 +1165,11 @@ namespace ScrcpyGui
             {
                 int idx = i;
                 string sn = serials[i];
-                var th = new Thread(delegate () { try { rows[idx] = ProbeDevice(sn); } catch { } });
+                var th = new Thread(delegate ()
+                {
+                    try { rows[idx] = ProbeDevice(sn); }
+                    catch (Exception ex) { LogLine("[" + sn + "] could not be read: " + ex.Message); }
+                });
                 th.IsBackground = true;
                 th.Start();
                 probes.Add(th);
@@ -1223,7 +1230,11 @@ namespace ScrcpyGui
                 int idx = i;
                 string ip = ips[i];
                 if (ip.Length == 0) continue;
-                var th = new Thread(delegate () { try { ok[idx] = SameSubnet(ip) || Reachable(ip); } catch { } });
+                var th = new Thread(delegate ()
+                {
+                    try { ok[idx] = SameSubnet(ip) || Reachable(ip); }
+                    catch (Exception ex) { LogLine("Ping " + ip + " failed: " + ex.Message); }
+                });
                 th.IsBackground = true;
                 th.Start();
                 pings.Add(th);
@@ -1273,7 +1284,7 @@ namespace ScrcpyGui
                     }
                 }
             }
-            catch { }
+            catch { }   // no interface data: answer false and let the ping decide
             return false;
         }
 
@@ -1420,8 +1431,8 @@ namespace ScrcpyGui
                         LogLine("[" + label + "] " + role + ": scrcpy closed at once (exit code " + proc.ExitCode
                               + "). Tick \"Show scrcpy console\" in Settings and launch again to see the reason.");
                 }
-                catch { }
-                finally { try { proc.Dispose(); } catch { } }
+                catch { }   // exit code unreadable: nothing to report
+                finally { try { proc.Dispose(); } catch { } }   // the watch is over either way
             });
             watch.IsBackground = true;
             watch.Start();
@@ -1440,7 +1451,7 @@ namespace ScrcpyGui
                     lblStatus.Text = line;
                 }));
             }
-            catch { }
+            catch { }   // window closed: nothing to show
         }
 
         // Saves the position and size of every open mirror and DeX window at once.
@@ -1464,7 +1475,7 @@ namespace ScrcpyGui
                 FlashSave("None open", "Nothing to save - no mirror or DeX windows are open.");
                 return;
             }
-            WritePref();
+            if (!WritePref()) { FlashSave("Not saved", "Layouts not saved: " + PrefFile + " could not be written."); return; }
             string msg = saved + " layout" + (saved == 1 ? "" : "s") + " saved"
                        + (skipped > 0 ? ", " + skipped + " skipped" : "");
             AppendOutput(msg + ".\r\n");
@@ -1533,7 +1544,7 @@ namespace ScrcpyGui
             var list = new List<string[]>();
             if (!IsWindows()) return list;   // window enumeration is Win32; see README (Linux)
             var scrcpyPids = new HashSet<uint>();
-            foreach (var p in ScrcpyProcs()) { try { scrcpyPids.Add((uint)p.Id); } catch { } }
+            foreach (var p in ScrcpyProcs()) scrcpyPids.Add((uint)p.Id);
             EnumWindows(delegate (IntPtr hwnd, IntPtr lp)
             {
                 if (!IsWindowVisible(hwnd)) return true;
@@ -1586,7 +1597,7 @@ namespace ScrcpyGui
                 return true;
             }, IntPtr.Zero);
             foreach (var p in ScrcpyProcs())
-                if (kill.Contains((uint)p.Id)) { try { p.Kill(); } catch { } }
+                if (kill.Contains((uint)p.Id)) EndScrcpy(p);
         }
 
         // Kill the single window matching "[label] role" exactly.
@@ -1604,7 +1615,17 @@ namespace ScrcpyGui
 
         void KillAll()
         {
-            foreach (var p in ScrcpyProcs()) { try { p.Kill(); } catch { } }
+            foreach (var p in ScrcpyProcs()) EndScrcpy(p);
+        }
+
+        // End one scrcpy and say so when it cannot be ended. One that has
+        // already ended is not an error; one ending at that very moment can
+        // still be reported ("Access is denied").
+        void EndScrcpy(Process p)
+        {
+            try { p.Kill(); }
+            catch (InvalidOperationException) { }   // already ended
+            catch (Exception ex) { LogLine("Could not end scrcpy (process " + p.Id + "): " + ex.Message); }
         }
 
         // ==================================================== Bookmarks (bookmarks.txt)
@@ -1667,7 +1688,7 @@ namespace ScrcpyGui
                     catch (Exception ex)
                     {
                         if (attempt < 2 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(150); continue; }
-                        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }   // logged below; the next save overwrites the .tmp
                         LogLine("Could not save " + BmFile + ": " + ex.Message);
                         return;
                     }
@@ -1824,7 +1845,7 @@ namespace ScrcpyGui
                         if (refreshAfter) RefreshAll();
                     }));
                 }
-                catch { }
+                catch { }   // window closed: nothing to show
             });
             t.IsBackground = true;
             t.Start();
@@ -1878,7 +1899,7 @@ namespace ScrcpyGui
                     }
                 }
             }
-            catch { }
+            catch { }   // for information only: the line is left short
             AppendOutput(sb.ToString() + "\r\n");
         }
 
@@ -1905,7 +1926,8 @@ namespace ScrcpyGui
                 var usb = new List<string[]>();
                 var wifi = new List<string[]>();
                 List<string[]> bms, sess;
-                try { ListDevices(usb, wifi); } catch { }
+                try { ListDevices(usb, wifi); }
+                catch (Exception ex) { LogLine("Device list failed: " + ex.Message); }
                 var geomMoves = new List<string[]>();   // { oldKey, newKey }
                 lock (bmLock)
                 {
@@ -2008,7 +2030,7 @@ namespace ScrcpyGui
                             EndRefresh();
                         }));
                     }
-                    catch { }
+                    catch { }   // window closed: nothing to show
                 }
             });
             t.IsBackground = true;
@@ -2562,7 +2584,7 @@ namespace ScrcpyGui
                     btnLast.Visible = true;
                 }));
             }
-            catch { }
+            catch { }   // window closed: nothing to show
         }
 
         // Repeat the last mirror: prefer a live serial for the label, else the
@@ -2857,7 +2879,8 @@ namespace ScrcpyGui
         }
 
         // Writes the whole pref.ini from cached values. Safe from any thread.
-        void WritePref()
+        // Returns false, after logging why, when pref.ini could not be written.
+        bool WritePref()
         {
             lock (prefLock)
             {
@@ -2881,7 +2904,8 @@ namespace ScrcpyGui
                 foreach (var kv in mirrorGeom) sb.AppendLine(kv.Key + "=" + kv.Value);
                 sb.AppendLine("[crop]");
                 foreach (var kv in mirrorCrop) sb.AppendLine(kv.Key + "=" + kv.Value);
-                try { File.WriteAllText(Path.Combine(baseDir, PrefFile), sb.ToString()); } catch { }
+                try { File.WriteAllText(Path.Combine(baseDir, PrefFile), sb.ToString()); return true; }
+                catch (Exception ex) { LogLine("Could not save " + PrefFile + ": " + ex.Message); return false; }
             }
         }
 
@@ -2911,8 +2935,7 @@ namespace ScrcpyGui
             prefDexFlex = chkDexFlex.Checked ? "1" : "0";
             prefHwDec = chkHwDec.Checked ? "1" : "0";
             prefRenderFit = SelectedRenderFit();
-            WritePref();
-            AppendOutput("Settings saved to pref.ini.\r\n");
+            if (WritePref()) AppendOutput("Settings saved to pref.ini.\r\n");
         }
 
         // ==================================================== Crop (draw the region on a still)
@@ -2935,7 +2958,7 @@ namespace ScrcpyGui
                                                                     @"displayId=0, uniqueId='local:(\d+)'");
                 byte[] png = AdbBytes("-s \"" + serial + "\" exec-out screencap " + (vp.Success ? "-d " + vp.Groups[1].Value + " " : "") + "-p");
                 Image shot = null;
-                try { shot = Image.FromStream(new MemoryStream(png)); } catch { }
+                try { shot = Image.FromStream(new MemoryStream(png)); } catch { }   // shot stays null: reported just below
                 if (shot == null)
                     return log + "Could not take a screenshot of [" + name + "]: "
                          + (png == null ? "no output." : "\"" + Encoding.ASCII.GetString(png, 0, Math.Min(80, png.Length)).Trim() + "\"");
@@ -3054,6 +3077,7 @@ namespace ScrcpyGui
                 using (var ms = new MemoryStream())
                 {
                     var copy = p.StandardOutput.BaseStream.CopyToAsync(ms);
+                    // A kill that fails means it ended at the timeout; null either way.
                     if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return null; }
                     copy.Wait(5000);
                     return ms.ToArray();
