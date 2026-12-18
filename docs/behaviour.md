@@ -129,6 +129,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | F14 | The phone stops answering during a listing, New folder or Delete | **Decided:** the single process runner of phase 4 brings a time limit. |
 | F15 | Navigate the device side while it is listing, creating or deleting | Ignored, no message. |
 | F16 | Close the Files window during a transfer | Running transfers are cancelled. |
+| F17 | adb cannot start while Files is open (removed, blocked, quarantined) | The app stays open. Device side: status "adb: adb could not start: <reason>"; New folder and Delete end on the same status; a transfer ends "0 ok, N failed - adb could not start: <reason>". |
 
 ## S. Settings tab
 

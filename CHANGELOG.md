@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.58
+
+### Fixed
+- **The app closed when adb could not start while Files was working** (#29). Listing the device side, New folder, Delete and transfers now say "adb could not start: <reason>" in the Files status, and the app stays open.
+
 ## 1.1.57
 
 ### Changed
