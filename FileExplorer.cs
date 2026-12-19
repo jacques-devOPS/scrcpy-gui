@@ -594,7 +594,7 @@ namespace ScrcpyGui
                 // (/sdcard is a link on Android) instead of the link itself.
                 int code = RunAdb(Sh("ls -la " + ShQ(path == "/" ? "/" : path + "/")), out outp, out err);
                 var entries = ParseLs(outp, path);
-                BeginInvoke(new Action(delegate
+                UI(delegate
                 {
                     try
                     {
@@ -626,7 +626,7 @@ namespace ScrcpyGui
                         // odd ls output must degrade to a status line, not a crash dialog
                         SetBusy(false, "listing error: " + ex.Message);
                     }
-                }));
+                });
             });
             t.IsBackground = true;
             t.Start();
@@ -818,11 +818,11 @@ namespace ScrcpyGui
             {
                 string outp, err;
                 int code = RunAdb(Sh("mkdir " + ShQ(dir)), out outp, out err);
-                BeginInvoke(new Action(delegate
+                UI(delegate
                 {
                     SetBusy(false, code == 0 ? "" : "mkdir failed: " + err.Trim());
                     NavigateDevice(txtDevPath.Text, false);
-                }));
+                });
             });
             t.IsBackground = true;
             t.Start();
@@ -864,11 +864,11 @@ namespace ScrcpyGui
                     if (RunAdb(Sh("rm -rf " + ShQ(p)), out outp, out err) != 0) failed++;
                 }
                 int f = failed;
-                BeginInvoke(new Action(delegate
+                UI(delegate
                 {
                     SetBusy(false, f == 0 ? "deleted" : f + " item(s) could not be deleted");
                     NavigateDevice(txtDevPath.Text, false);
-                }));
+                });
             });
             t.IsBackground = true;
             t.Start();
