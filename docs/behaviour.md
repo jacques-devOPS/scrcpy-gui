@@ -129,6 +129,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 | F14 | The phone stops answering during a listing, New folder or Delete | **Decided:** the single process runner of phase 4 brings a time limit. |
 | F15 | Navigate the device side while it is listing, creating or deleting | Ignored, no message. |
 | F16 | Close the Files window during a transfer | Running transfers are cancelled. |
+| F18 | Close the Files window while a phone-side listing, New folder or Delete is running | The app stays open. adb finishes in the background: a Delete still removes every selected item, New folder still creates the folder; only the window update is skipped. |
 
 ## S. Settings tab
 

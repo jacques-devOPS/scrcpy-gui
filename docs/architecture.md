@@ -1,9 +1,9 @@
 # How it works: module map
 
 What each part of the code does, where it lives and who calls it. Facts read from the code,
-not designs. Read at `e27fdcc` (v1.1.55), corrected for #22 and #26. Methods are named, not
-numbered, so the map holds as lines move. When a pull request changes a module, it corrects
-that module's section here.
+not designs. Read at `e27fdcc` (v1.1.55), corrected for #22, #26 and #31. Methods are named,
+not numbered, so the map holds as lines move. When a pull request changes a module, it
+corrects that module's section here.
 Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 ## Files
@@ -99,7 +99,7 @@ Five separate pieces of code, each with its own timeout and error handling.
 ## Threads and shared state
 
 - UI thread owns every control. Work runs on plain `Thread`s; results come back with
-  `BeginInvoke` (main window; Files in places) or `UI()` (Files); the Files conflict
+  `BeginInvoke` (main window) or `UI()` (Files, which skips a closed window); the Files conflict
   prompt uses a blocking `Invoke`.
 - `RunBg` allows one launch-type action at a time (`opBusy`, `opWhat`); kills skip the check.
   `RefreshAll` never overlaps: a second request sets `refreshAgain`.
