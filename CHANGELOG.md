@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.59
+
+### Fixed
+- **Closing Files while a phone-side listing, New folder or Delete was running could close the app** (#31). The three now hand their result back through the same helper as transfers, which skips a closed window.
+
 ## 1.1.57
 
 ### Changed
