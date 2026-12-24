@@ -33,7 +33,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | `scrcpy-auto.zip`, `temp_extract_*` | Download and extraction scratch | `DownloadDeps`, deleted after |
 
 `[settings]` keys: `use_console`, `dex_resolution`, `dex_dpi`, `session_mode`, `audio`,
-`aspect_lock`, `render_fit`, `forward_clicks`, `dex_flex`, `hwdec`, `update_check`.
+`aspect_lock`, `render_fit`, `forward_clicks`, `dex_flex`, `dex_hide_ime`, `hwdec`, `update_check`.
 `[geometry]`: `<key>=--window-x=… --window-y=… --window-width=… --window-height=…`, key from
 `GeomKey`, DeX keys end in `|DeX`. `[crop]`: `<key>=W:H:X:Y`.
 
@@ -107,7 +107,7 @@ Five separate pieces of code, each with its own timeout and error handling.
   `activeProcs` (Files queue).
 - Settings read by worker threads are copied into `volatile` fields when a tick changes
   (`audioOnCached`, `aspectLockCached`, `forwardClicksCached`, `hwDecCached`,
-  `renderFitCached`, `useConsoleCached`). Flex, resolution and dpi are read from the controls
+  `renderFitCached`, `useConsoleCached`). Flex, Hide on-screen keyboard in DeX, resolution and dpi are read from the controls
   directly (`DexArgs`, on the UI thread).
 - Fixed waits: 0.7 s before the refresh after a launch (`RunBg`), 0.4 s between Mirror all
   launches, 1 s between IP polls in `Promote` (8 tries), 2.5 s launch watch, 150 ms `BmSave`

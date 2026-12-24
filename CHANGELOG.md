@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.60
+
+### Added
+- **Hide on-screen keyboard in DeX** (Settings, under Flex DeX display; off by default) (#35). Ticked, clicking a text box in a DeX window no longer opens the phone's on-screen keyboard, so typing goes through the PC keyboard only. Passes `--display-ime-policy=hide`, which scrcpy accepts on a new display only, so Mirror windows and the phone's own screen keep their keyboard. Saved as `dex_hide_ime` in `pref.ini`.
+
 ## 1.1.57
 
 ### Changed
