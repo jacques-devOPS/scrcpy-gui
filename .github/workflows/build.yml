@@ -49,3 +49,66 @@ jobs:
             scrcpy-gui.exe
             scrcpy-gui-profile.exe
             scrcpy-gui-*.msi
+
+  # Publishes the release after a merge into main, when the version in
+  # AppVersion.GuiVersion has no release yet (#37). Pull request builds never
+  # reach this job, and only this job may write to the repository.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        run: |
+          v=$(grep -oP 'const string GuiVersion = "\K[^"]+' scrcpy-gui.cs)
+          if [ -z "$v" ]; then echo "GuiVersion not found in scrcpy-gui.cs"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" > /dev/null 2>&1; then
+            echo "v$v already released - nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Every CHANGELOG section newer than the latest release, so versions that
+      # were never released are covered. No section for this version: fail.
+      - name: Release notes
+        if: steps.ver.outputs.publish == 'true'
+        run: |
+          last=$(gh release list --limit 1 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[0].tagName // ""')
+          python3 - "${{ steps.ver.outputs.version }}" "${last#v}" > notes.md <<'PY'
+          import sys, re
+          ver, last = sys.argv[1], sys.argv[2]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          parts = re.split(r"(?m)^## ", text)[1:]
+          if not parts or parts[0].split("\n", 1)[0].strip() != ver:
+              sys.exit("CHANGELOG.md has no section for " + ver + " at the top")
+          out = []
+          for p in parts:
+              head = p.split("\n", 1)[0].strip()
+              if head == last:
+                  break
+              out.append("## " + p.strip())
+          print(("Changes since v" + last + ".\n\n" if last else "") + "\n\n".join(out))
+          PY
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v4
+        if: steps.ver.outputs.publish == 'true'
+        with:
+          name: scrcpy-gui-${{ github.sha }}
+          path: dist
+
+      - name: Publish
+        if: steps.ver.outputs.publish == 'true'
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          gh release create "v$v" dist/scrcpy-gui.exe dist/scrcpy-gui-profile.exe "dist/scrcpy-gui-$v.msi" \
+            --target "$GITHUB_SHA" --title "scrcpy GUI v$v" --notes-file notes.md
