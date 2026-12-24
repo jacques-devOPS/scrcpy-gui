@@ -39,8 +39,9 @@ review (code changes) → maintainer tests on Windows and merges → maintainer 
   checks they touch (A3, F1, …); a change in behaviour updates its check in the same pull
   request.
 - `docs/glossary.md` defines the app's words (Mirror, DeX, layout, the reach steps R1–R6).
-- A pull request handed to the maintainer for testing comes with the direct link to its
-  build artifact (the run's Artifacts section).
+- Testing is asked for only once the build exists. The request gives the direct link to the
+  build artifact (the run's Artifacts section), the version its window title shows, numbered
+  tests, and what to report back for each.
 - Every mention of a pull request or issue to the maintainer carries its link and a short
   reminder of what it is about, e.g. "[issue #8](…/issues/8), the saved layout growing at
   each save". Never a bare number.
