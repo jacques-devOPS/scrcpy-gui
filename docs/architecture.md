@@ -14,7 +14,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | `FileExplorer.cs` | 1,649 | `ShellIcon`, `ShellIconCache`, `FileExplorerForm`: the Files window |
 | `build-gui.bat` / `build-gui.sh` | | Build both executables (Windows `csc` / Mono `mcs`) |
 | `build-msi.bat`, `scrcpy-gui.wxs` | | MSI installer, WiX v5; reads the version from `AppVersion` |
-| `.github/workflows/build.yml` | | Builds every pull request on Windows |
+| `.github/workflows/build.yml` | | `build`: every pull request and every merge, on Windows. `release`: after a merge into `main`, publishes `v<GuiVersion>` with the built files and the new `CHANGELOG.md` sections, when that version has no release yet |
 
 ## Builds and data folder
 

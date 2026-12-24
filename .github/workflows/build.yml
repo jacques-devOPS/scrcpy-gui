@@ -49,3 +49,82 @@ jobs:
             scrcpy-gui.exe
             scrcpy-gui-profile.exe
             scrcpy-gui-*.msi
+
+  # Publishes the release after a merge into main, when the version in
+  # AppVersion.GuiVersion has no release yet (#37). Pull request builds never
+  # reach this job, and only this job may write to the repository.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Published release: nothing to do. Draft, or tag without a release:
+      # stop, because GitHub would reuse the old tag's commit.
+      - name: Read version
+        id: ver
+        run: |
+          v=$(grep -oP 'const string GuiVersion = "\K[^"]+' scrcpy-gui.cs || true)
+          if [ -z "$v" ]; then echo "GuiVersion not found in scrcpy-gui.cs"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          draft=$(gh release view "v$v" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draft" = "false" ]; then
+            echo "v$v already released - nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$draft" = "true" ]; then echo "A draft release v$v exists: publish or delete it first."; exit 1; fi
+          if gh api "repos/${{ github.repository }}/git/ref/tags/v$v" > /dev/null 2>&1; then
+            echo "Tag v$v exists without a release: bump the version or delete the tag."; exit 1
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      # Every CHANGELOG section newer than the latest release, so versions that
+      # were never released are covered. No section for this version, or the
+      # latest release not found in the file: fail, nothing is published.
+      - name: Release notes
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          last=$(gh release list --limit 1 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[0].tagName // ""')
+          python3 - "$VER" "${last#v}" > notes.md <<'PY'
+          import sys, re
+          ver, last = sys.argv[1], sys.argv[2]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          parts = re.split(r"(?m)^## ", text)[1:]
+          if not parts or parts[0].split("\n", 1)[0].strip() != ver:
+              sys.exit("CHANGELOG.md has no section for " + ver + " at the top")
+          out, found = [], False
+          for p in parts:
+              head = p.split("\n", 1)[0].strip()
+              if head == last:
+                  found = True
+                  break
+              out.append("## " + p.strip())
+          if last and not found:
+              sys.exit("CHANGELOG.md has no section for the latest release " + last)
+          print(("Changes since v" + last + ".\n\n" if last else "") + "\n\n".join(out))
+          PY
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v4
+        if: steps.ver.outputs.publish == 'true'
+        with:
+          name: scrcpy-gui-${{ github.sha }}
+          path: dist
+
+      - name: Publish
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          gh release create "v$VER" dist/scrcpy-gui.exe dist/scrcpy-gui-profile.exe "dist/scrcpy-gui-$VER.msi" \
+            --target "$GITHUB_SHA" --title "scrcpy GUI v$VER" --notes-file notes.md
