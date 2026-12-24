@@ -41,7 +41,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 | Area | Methods (lines) |
 |---|---|
-| Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (302 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
+| Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (307 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
 | Platform and tool paths | `IsWindows`, `FindOnPath`, `ResolveTool`, `ResolveToolPaths`, `ToolNamesText`, `CanAutoDownloadDeps`, `ManualInstallText` |
 | Start-up | `OnFormLoad` (100 lines): data folder check, first-run note, bookmarks, dependency check and download consent on a thread, then refresh and monthly update check |
 | Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion`, `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
@@ -121,4 +121,4 @@ Unused and unreachable code and the stale header were removed in #22. Since #26,
 | What | Where |
 |---|---|
 | Duplicated | platform check (three copies); `Prompt` (one per file); IP checks `IpValid` (Add) and `IPAddress.TryParse` (Edit IP); "`[label] role`" title built in four places |
-| Methods over 60 lines | `BuildUi` 302, `RefreshAll` 125, `OnFormLoad` 100, `LoadPref` 82, `DownloadDeps` 83, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |
+| Methods over 60 lines | `BuildUi` 307, `RefreshAll` 125, `OnFormLoad` 100, `LoadPref` 84, `DownloadDeps` 83, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |

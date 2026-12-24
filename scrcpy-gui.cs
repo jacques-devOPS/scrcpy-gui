@@ -397,13 +397,14 @@ namespace ScrcpyGui
 
             gbSet = MakeGroup("Settings (pref.ini)");
             gbSet.Dock = DockStyle.Top;
-            gbSet.Height = 352;
+            gbSet.Height = 322;
             var setPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 10 };
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
             setPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
             // Fixed row heights; the last row takes any slack, with its buttons
-            // anchored to the top so they stay level with each other.
-            for (int r = 0; r < 9; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            // anchored to the top so they stay level with each other. 27 px keeps
+            // the button row inside the tab at the window's minimum height.
+            for (int r = 0; r < 9; r++) setPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 27));
             setPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkConsole = new CheckBox { Text = "Show scrcpy console", Dock = DockStyle.Fill };
             // Both writable: pick a preset or type anything (WxH / integer dpi).
