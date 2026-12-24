@@ -79,10 +79,11 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 |---|---|---|
 | M1 | Open any window | Title `[label] role`. Label: the bookmark name when the serial or IP matches a bookmark, else the serial or IP. |
 | M2 | Change a setting tick, then open a window | Used at once, saved or not: no audio unless "Route audio to PC"; `--no-window-aspect-ratio-lock` when unlocked; `--render-fit` unless Letterbox; `--mouse-bind=++++:bhsn` when forwarding clicks; `--hwdec=disabled` when hardware decoding is off; session mode no-timeout adds `--screen-off-timeout=2147483`, screen-off also `--turn-screen-off`. |
-| M3 | Open a DeX window | `--new-display=<resolution>/<dpi>` from the Settings fields as currently typed, plus `--flex-display` when Flex is ticked. **Pending:** #21. |
+| M3 | Open a DeX window | `--new-display=<resolution>/<dpi>` from the Settings fields as currently typed, plus `--flex-display` when Flex is ticked and `--display-ime-policy=hide` when Hide on-screen keyboard in DeX is ticked. **Pending:** #21. |
 | M4 | scrcpy refuses to start | Within 2.5 s, console and status line: "scrcpy closed at once (exit code N). Tick "Show scrcpy console" in Settings and launch again to see the reason." |
 | M5 | "Show scrcpy console" ticked | scrcpy starts with its own console window. |
 | M6 | Open a Mirror after Save layout or Crop | Opens at the saved layout and with the saved crop (L4, C3). |
+| M7 | Hide on-screen keyboard in DeX ticked, click a text box in a DeX window | No on-screen keyboard on the phone; the PC keyboard types into the box. A Mirror window and the phone's own screen still show the keyboard. |
 
 ## L. Save layout
 
@@ -134,7 +135,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 
 | # | Do | Expect |
 |---|---|---|
-| S1 | Open the tab | Show scrcpy console; Route audio to PC; DeX resolution and dpi (list or typed); Session mode (default, no-timeout, screen-off); Lock aspect ratio; Forward all mouse clicks; Window fit (Letterbox, Stretched, Unscaled); Flex DeX display; Hardware decoding (GPU). |
+| S1 | Open the tab | Show scrcpy console; Route audio to PC; DeX resolution and dpi (list or typed); Session mode (default, no-timeout, screen-off); Lock aspect ratio; Forward all mouse clicks; Window fit (Letterbox, Stretched, Unscaled); Flex DeX display; Hide on-screen keyboard in DeX; Hardware decoding (GPU). |
 | S2 | Change something, do not save | Used by the next launch (M2, M3); lost at the next start. The Save button is intended. Whether unsaved changes apply: **pending**, #21. |
 | S3 | Save settings | Resolution must be WxH and dpi a whole number, else a message and nothing saved. Written to `pref.ini`. |
 | S4 | Check for scrcpy updates | Always reports: up to date, cannot reach GitHub, or offers the newer version. Update refused while any scrcpy window or Files window is open ("Nothing was changed"). Otherwise stops the adb server, downloads, replaces the files, reports. Linux: "On Linux, update scrcpy and adb with your package manager." scrcpy missing: "scrcpy is not installed yet." |

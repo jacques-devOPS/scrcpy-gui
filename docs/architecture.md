@@ -33,7 +33,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | `scrcpy-auto.zip`, `temp_extract_*` | Download and extraction scratch | `DownloadDeps`, deleted after |
 
 `[settings]` keys: `use_console`, `dex_resolution`, `dex_dpi`, `session_mode`, `audio`,
-`aspect_lock`, `render_fit`, `forward_clicks`, `dex_flex`, `hwdec`, `update_check`.
+`aspect_lock`, `render_fit`, `forward_clicks`, `dex_flex`, `dex_hide_ime`, `hwdec`, `update_check`.
 `[geometry]`: `<key>=--window-x=… --window-y=… --window-width=… --window-height=…`, key from
 `GeomKey`, DeX keys end in `|DeX`. `[crop]`: `<key>=W:H:X:Y`.
 
@@ -41,7 +41,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 
 | Area | Methods (lines) |
 |---|---|
-| Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (302 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
+| Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (307 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
 | Platform and tool paths | `IsWindows`, `FindOnPath`, `ResolveTool`, `ResolveToolPaths`, `ToolNamesText`, `CanAutoDownloadDeps`, `ManualInstallText` |
 | Start-up | `OnFormLoad` (100 lines): data folder check, first-run note, bookmarks, dependency check and download consent on a thread, then refresh and monthly update check |
 | Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion`, `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
@@ -107,7 +107,7 @@ Five separate pieces of code, each with its own timeout and error handling.
   `activeProcs` (Files queue).
 - Settings read by worker threads are copied into `volatile` fields when a tick changes
   (`audioOnCached`, `aspectLockCached`, `forwardClicksCached`, `hwDecCached`,
-  `renderFitCached`, `useConsoleCached`). Flex, resolution and dpi are read from the controls
+  `renderFitCached`, `useConsoleCached`). Flex, Hide on-screen keyboard in DeX, resolution and dpi are read from the controls
   directly (`DexArgs`, on the UI thread).
 - Fixed waits: 0.7 s before the refresh after a launch (`RunBg`), 0.4 s between Mirror all
   launches, 1 s between IP polls in `Promote` (8 tries), 2.5 s launch watch, 150 ms `BmSave`
@@ -121,4 +121,4 @@ Unused and unreachable code and the stale header were removed in #22. Since #26,
 | What | Where |
 |---|---|
 | Duplicated | platform check (three copies); `Prompt` (one per file); IP checks `IpValid` (Add) and `IPAddress.TryParse` (Edit IP); "`[label] role`" title built in four places |
-| Methods over 60 lines | `BuildUi` 302, `RefreshAll` 125, `OnFormLoad` 100, `LoadPref` 82, `DownloadDeps` 83, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |
+| Methods over 60 lines | `BuildUi` 307, `RefreshAll` 125, `OnFormLoad` 100, `LoadPref` 84, `DownloadDeps` 83, `LaunchSelected` 74, `CropDialog` 65; Files: `BuildUi` 179, `ResolveConflicts` 82, `RunQueue` 77 |
