@@ -32,7 +32,8 @@ scrcpy/adb releases the app already fetches).
 
 Issue (the template sets `type:`) → design approved → branch from `main` (`feat/…`,
 `fix/…`, `docs/…`, `chore/…`) → commits → pull request with `Closes #n` → independent
-review (code changes) → maintainer tests on Windows and merges (a version bump publishes the release).
+review (code changes) → maintainer tests on Windows and merges; a version bump publishes the
+release.
 
 - Before changing a module, read it and correct its section in `docs/architecture.md` in
   the same pull request. The module map names methods, not line numbers.
@@ -52,7 +53,7 @@ review (code changes) → maintainer tests on Windows and merges (a version bump
 |---|---|---|
 | Windows | `build-gui.bat` | In-box .NET Framework 4 `csc`; continues into `build-msi.bat` when WiX v5 is installed |
 | Linux | `bash build-gui.sh` | Mono `mcs` (`mono-devel` or `mono-complete`) |
-| GitHub | `build.yml` | Every pull request; exe and MSI as workflow artifacts; lines added and removed in the run summary, for information |
+| GitHub | `build.yml` | Every pull request; exe and MSI as workflow artifacts; lines added and removed in the run summary, for information. After a merge into `main`, the `release` job publishes a new version |
 
 The app runs on Windows, and on Linux with Mono (`README.md`). Runtime tests are the
 maintainer's, on the Windows work PC, against the test list in the issue.
@@ -80,4 +81,4 @@ maintainer's, on the Windows work PC, against the test list in the issue.
   requests with `gh api repos/jacques-devOPS/scrcpy-gui/pulls -f title=… -f head=… -f base=main`.
 - Creating releases and pushing tags is refused from these sessions ("not permitted for
   this session type", 2026-12-24), and build artifacts cannot be downloaded; the `release`
-  job does both on GitHub instead.
+  job publishes releases on GitHub instead.
