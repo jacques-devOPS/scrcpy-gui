@@ -41,7 +41,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.60";
+        public const string GuiVersion = "1.1.61";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -155,6 +155,9 @@ namespace ScrcpyGui
         System.Windows.Forms.Timer statusTimer;
         string baseDir, adbPath, scrcpyPath;
         volatile bool depsReady;
+        // Installed scrcpy, read when dependencies are ready and after an update;
+        // null when unreadable. DexArgs needs it (#39).
+        volatile Version scrcpyVersion;
         volatile bool useConsoleCached;
 
         // --- Win32 for reading live scrcpy window titles (MainWindowTitle is
@@ -785,6 +788,7 @@ namespace ScrcpyGui
                             BeginInvoke(new Action(delegate () { if (pf != null) pf.Report(m, pct); }));
                         }, out msg);
                 depsReady = ok;
+                if (ok) scrcpyVersion = LocalScrcpyVersion();
                 BeginInvoke(new Action(delegate ()
                 {
                     if (pf != null) { pf.Close(); pf.Dispose(); Enabled = true; Activate(); }
@@ -1049,6 +1053,7 @@ namespace ScrcpyGui
                     BeginInvoke(new Action(delegate () { pf.Report(m, pct); }));
                 }, out msg, tag);
                 bool works = !DepsNeeded();
+                if (works) scrcpyVersion = LocalScrcpyVersion();
                 BeginInvoke(new Action(delegate ()
                 {
                     pf.Close(); pf.Dispose(); Enabled = true; Activate();
@@ -2174,11 +2179,16 @@ namespace ScrcpyGui
             return "";
         }
 
+        // scrcpy 5.2 made desktop mode on a new display opt-in (Android 17+: apps in
+        // floating windows, launcher starts apps); 5.1 had it by default and older
+        // versions refuse the option, so it is passed from 5.2 on only (#39).
         string DexArgs()
         {
+            Version v = scrcpyVersion;
             return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim()
                  + (chkDexFlex.Checked ? " --flex-display" : "")
-                 + (chkDexHideIme.Checked ? " --display-ime-policy=hide" : "");
+                 + (chkDexHideIme.Checked ? " --display-ime-policy=hide" : "")
+                 + (v != null && v >= new Version(5, 2) ? " --vd-desktop-mode" : "");
         }
 
         // Open the two-pane ADB file browser for the selected bookmark.

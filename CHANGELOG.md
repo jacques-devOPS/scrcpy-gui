@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.61
+
+### Fixed
+- **DeX with scrcpy 5.2: apps opened full screen and clicks in the launcher did nothing** (Android 17) (#39). scrcpy 5.1 made a new display eligible for Android's desktop mode by default; scrcpy 5.2 made it opt-in with `--vd-desktop-mode`. DeX launches now pass `--vd-desktop-mode` when the installed scrcpy is 5.2 or later (older versions do not know it; 5.1 does it by default), so apps open in floating windows again. Before Android 17, scrcpy ignores it. The installed version is read once when scrcpy is ready and after an update.
+
 ## 1.1.60
 
 ### Added

@@ -44,7 +44,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (307 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
 | Platform and tool paths | `IsWindows`, `FindOnPath`, `ResolveTool`, `ResolveToolPaths`, `ToolNamesText`, `CanAutoDownloadDeps`, `ManualInstallText` |
 | Start-up | `OnFormLoad` (100 lines): data folder check, first-run note, bookmarks, dependency check and download consent on a thread, then refresh and monthly update check |
-| Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion`, `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
+| Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion` (also stored in `scrcpyVersion` when dependencies are ready and after `RunUpdate`; `DexArgs` reads it), `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
 | Running tools | `RunTool`, `LogTool`, `Adb`; `AdbBytes` |
 | Devices and network | `ListDevices` (one thread per device), `ConnectedSerials`, `ProbeDevice`, `ReachableAll` (one thread per IP), `Reachable` (ping 1.5 s), `SameSubnet`, `DetectIp` (wlan0, then tun0), `LogPcSubnets` |
 | Connecting | `TcpConnect`, `Acquire` (codes 0 / 3 unreachable / 4 refused), `ExplainAcquire`, `AcquireSmart`, `Promote`; `ResolveLaunchSerial`: the reach steps R1–R6 |

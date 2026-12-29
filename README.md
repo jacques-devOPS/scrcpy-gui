@@ -64,7 +64,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Crop** — right-click a bookmark, Crop... The GUI takes a still of the phone screen; drag the region to keep (hold Shift to keep the screen's shape, which is a zoom with no black bars). OK saves it for that device and reopens the mirror on that region; Reset goes back to full screen. scrcpy fixes the crop when it starts, so each change reopens the window. The phone must be in its normal orientation (portrait for a phone) when the still is taken.
 
-**DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device.
+**DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device. With scrcpy 5.2 or later, DeX windows get `--vd-desktop-mode`, so on Android 17 apps open in floating windows as with scrcpy 5.1 (scrcpy 5.2 made this opt-in).
 
 **Active sessions** — in the Devices panel: shows live scrcpy windows, with Kill selected / all for device / all windows.
 
