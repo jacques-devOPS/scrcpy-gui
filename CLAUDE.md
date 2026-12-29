@@ -64,7 +64,9 @@ maintainer's, on the Windows work PC, against the test list in the issue.
 - Line endings: `scrcpy-gui.cs` is CRLF, `FileExplorer.cs` is LF. Keep each as it is;
   converting one rewrites every line.
 - scrcpy flags tied to a setting are passed only when the setting differs from scrcpy's
-  default, so older scrcpy versions never see them. There is no version check.
+  default, so older scrcpy versions never see them. One version check exists: `DexArgs`
+  adds `--vd-desktop-mode` from scrcpy 5.2 on (#39), to keep DeX working across releases.
+  Any other one needs its own design.
 - Commands given to the maintainer are for Windows PowerShell, run from the app folder,
   with `.\adb.exe`. Binary output (screencap) goes through `cmd /c` redirection.
 - The work PC has no git: release steps go through the GitHub website.

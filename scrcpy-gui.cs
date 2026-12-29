@@ -41,7 +41,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.60";
+        public const string GuiVersion = "1.1.61";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -155,6 +155,9 @@ namespace ScrcpyGui
         System.Windows.Forms.Timer statusTimer;
         string baseDir, adbPath, scrcpyPath;
         volatile bool depsReady;
+        // Installed scrcpy, stored by DepsNeeded (start-up, after an update) and
+        // after a first-run download; null when unreadable. DexArgs needs it (#39).
+        volatile Version scrcpyVersion;
         volatile bool useConsoleCached;
 
         // --- Win32 for reading live scrcpy window titles (MainWindowTitle is
@@ -784,6 +787,9 @@ namespace ScrcpyGui
                         {
                             BeginInvoke(new Action(delegate () { if (pf != null) pf.Report(m, pct); }));
                         }, out msg);
+                // DepsNeeded read the version unless scrcpy was just downloaded;
+                // set before depsReady so no DeX launch sees it missing.
+                if (need && ok) scrcpyVersion = LocalScrcpyVersion();
                 depsReady = ok;
                 BeginInvoke(new Action(delegate ()
                 {
@@ -818,8 +824,9 @@ namespace ScrcpyGui
         bool DepsNeeded()
         {
             ResolveToolPaths();
-            if (!File.Exists(scrcpyPath) || !File.Exists(adbPath)) return true;
+            if (!File.Exists(scrcpyPath) || !File.Exists(adbPath)) { scrcpyVersion = null; return true; }
             string v = RunTool(scrcpyPath, "--version", 8000);
+            scrcpyVersion = ScrcpyVersionFrom(v);
             return v == null || v.Trim().Length == 0;
         }
 
@@ -939,9 +946,13 @@ namespace ScrcpyGui
         // First line of `scrcpy --version` is "scrcpy 4.1 <https://...>".
         Version LocalScrcpyVersion()
         {
-            string v = RunTool(scrcpyPath, "--version", 8000);
-            if (v == null) return null;
-            string[] parts = v.Trim().Split(new char[] { '\n' })[0].Trim().Split(new char[] { ' ' });
+            return ScrcpyVersionFrom(RunTool(scrcpyPath, "--version", 8000));
+        }
+
+        Version ScrcpyVersionFrom(string versionOutput)
+        {
+            if (versionOutput == null) return null;
+            string[] parts = versionOutput.Trim().Split(new char[] { '\n' })[0].Trim().Split(new char[] { ' ' });
             return parts.Length >= 2 ? ParseVer(parts[1]) : null;
         }
 
@@ -2174,11 +2185,16 @@ namespace ScrcpyGui
             return "";
         }
 
+        // scrcpy 5.2 made desktop mode on a new display opt-in (Android 17+: apps in
+        // floating windows, launcher starts apps); 5.1 had it by default and older
+        // versions refuse the option, so it is passed from 5.2 on only (#39).
         string DexArgs()
         {
+            Version v = scrcpyVersion;
             return "--new-display=" + cmbResolution.Text.Trim() + "/" + cmbDpi.Text.Trim()
                  + (chkDexFlex.Checked ? " --flex-display" : "")
-                 + (chkDexHideIme.Checked ? " --display-ime-policy=hide" : "");
+                 + (chkDexHideIme.Checked ? " --display-ime-policy=hide" : "")
+                 + (v != null && v >= new Version(5, 2) ? " --vd-desktop-mode" : "");
         }
 
         // Open the two-pane ADB file browser for the selected bookmark.
