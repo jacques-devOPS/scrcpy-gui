@@ -8,6 +8,11 @@ The code is LLM-generated; see the README.
 
 ---
 
+## 1.1.62
+
+### Added
+- **scrcpy version in the status line** (#40). When idle, the status line reads "Ready - scrcpy 5.2" (the installed version, read when scrcpy is ready and after an update); "scrcpy not found" when scrcpy is unavailable.
+
 ## 1.1.61
 
 ### Fixed

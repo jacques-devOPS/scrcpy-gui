@@ -41,7 +41,7 @@ namespace ScrcpyGui
     // title, the console banner, and build-msi.bat (which reads this line).
     static class AppVersion
     {
-        public const string GuiVersion = "1.1.61";
+        public const string GuiVersion = "1.1.62";
     }
 
     // Small always-on-top progress window for the first-run download.
@@ -1875,7 +1875,14 @@ namespace ScrcpyGui
         {
             if (bgOps > 0) { lblStatus.Text = "Running: " + (opWhat ?? "kill"); UseWaitCursor = true; }
             else if (refreshing) { lblStatus.Text = "Running: refresh"; UseWaitCursor = true; }
-            else { lblStatus.Text = pendingStatus ?? "Ready"; UseWaitCursor = false; }
+            else { lblStatus.Text = pendingStatus ?? IdleStatus(); UseWaitCursor = false; }
+        }
+        // Idle status line: the scrcpy version in use (#40).
+        string IdleStatus()
+        {
+            Version v = scrcpyVersion;
+            if (v != null) return "Ready - scrcpy " + v;
+            return depsReady ? "Ready" : "scrcpy not found";
         }
 
         void SetBusy(bool busy, string what)
@@ -1883,7 +1890,7 @@ namespace ScrcpyGui
             // A launch failure reported by LogLine stays on the status line
             // until the next operation, instead of being wiped by "Ready".
             if (busy && what != "refresh") pendingStatus = null;
-            lblStatus.Text = busy ? "Running: " + what : (pendingStatus ?? "Ready");
+            lblStatus.Text = busy ? "Running: " + what : (pendingStatus ?? IdleStatus());
             UseWaitCursor = busy;
         }
 

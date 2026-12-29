@@ -52,7 +52,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | Sessions and kill | `Sessions`, `WinText`, `VdFreeSlot`, `KillByTitle`, `KillSession`, `KillLabel`, `KillAll`, `EndScrcpy` (logs a kill that fails), `ScrcpyProcs`; `OnKillSelectedSession`, `OnKillDevice` |
 | Layout | `SaveAllGeometry`, `FlashSave`, `SaveGeometryFor`; `GeomKey` |
 | Bookmarks | `BmLoad`, `BmLoadLocked`, `BmSave`, `BmUpdate`, `BmNameValid`, `IpValid`, `BmAdd` ×2, `BmLabelForIp`, `LabelForDevice`, `BmLabelForSerial`; list painting `PaintBookmarks` ×2 … `FitBookmarkColumns`; `OnBmAdd`, `BuildBmContextMenu`, `OnBmMouseDoubleClick`, `OnBmConnectMirror`, edit in place `BmBeginEdit` / `OnBmEditKey` / `BmEditCommit`, `OnBmRemove`; drag and drop `OnDeviceItemDrag`, `OnBmDragEnter`, `OnBmDragDrop`, `OnBookmarkDevice`, `BookmarkDevice`, `AutoName` |
-| Background work and status | `RunBg`, `ShowIdleOrBusy`, `SetBusy`, `AppendOutput`, `LogLine`, `UpdateAdbStatus` |
+| Background work and status | `RunBg`, `ShowIdleOrBusy`, `SetBusy`, `IdleStatus` (idle text with `scrcpyVersion`), `AppendOutput`, `LogLine`, `UpdateAdbStatus` |
 | Refresh | `RefreshAll` (125 lines): devices, bookmark model/serial update, layout key moves, sessions, reachability, then repaint; `EndRefresh` |
 | Settings | `LoadPref`, `WritePref`, `OnSaveSettings` |
 | Crop | `OnBmCrop`, `CropDialogAndApply`, `CropDialog`, `ParseCrop` |
