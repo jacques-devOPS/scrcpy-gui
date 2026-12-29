@@ -44,7 +44,7 @@ Words as in `docs/glossary.md`; user-visible behaviour in `docs/behaviour.md`.
 | Entry and window | `Main` single-instance mutex; constructor; `BuildUi` (307 lines: every control and every button handler); `UpdateSidePanel`, `PositionToolbarToggles`, `UpdateConsoleVisibility`; small builders `MakeGroup`, `MakeList`, `MakeBtn` |
 | Platform and tool paths | `IsWindows`, `FindOnPath`, `ResolveTool`, `ResolveToolPaths`, `ToolNamesText`, `CanAutoDownloadDeps`, `ManualInstallText` |
 | Start-up | `OnFormLoad` (100 lines): data folder check, first-run note, bookmarks, dependency check and download consent on a thread, then refresh and monthly update check |
-| Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion` (also stored in `scrcpyVersion` when dependencies are ready and after `RunUpdate`; `DexArgs` reads it), `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
+| Dependencies and updates | `DepsNeeded`, `DownloadDeps` ×2; `UpdateCheckDue`, `ParseVer`, `LocalScrcpyVersion`, `ScrcpyVersionFrom` (`DepsNeeded` stores the version it reads in `scrcpyVersion`; `DexArgs` reads it), `CheckForUpdate`, `OfferUpdate`, `RunUpdate`; `ExtractZip` (via PowerShell), `FetchLatestTag` (GitHub API, 10 s) |
 | Running tools | `RunTool`, `LogTool`, `Adb`; `AdbBytes` |
 | Devices and network | `ListDevices` (one thread per device), `ConnectedSerials`, `ProbeDevice`, `ReachableAll` (one thread per IP), `Reachable` (ping 1.5 s), `SameSubnet`, `DetectIp` (wlan0, then tun0), `LogPcSubnets` |
 | Connecting | `TcpConnect`, `Acquire` (codes 0 / 3 unreachable / 4 refused), `ExplainAcquire`, `AcquireSmart`, `Promote`; `ResolveLaunchSerial`: the reach steps R1–R6 |
@@ -108,7 +108,8 @@ Five separate pieces of code, each with its own timeout and error handling.
 - Settings read by worker threads are copied into `volatile` fields when a tick changes
   (`audioOnCached`, `aspectLockCached`, `forwardClicksCached`, `hwDecCached`,
   `renderFitCached`, `useConsoleCached`). Flex, Hide on-screen keyboard in DeX, resolution and dpi are read from the controls
-  directly (`DexArgs`, on the UI thread).
+  directly (`DexArgs`, on the UI thread). `scrcpyVersion` is written by the start-up and
+  update threads (`DepsNeeded`) before `depsReady`, and read by `DexArgs`.
 - Fixed waits: 0.7 s before the refresh after a launch (`RunBg`), 0.4 s between Mirror all
   launches, 1 s between IP polls in `Promote` (8 tries), 2.5 s launch watch, 150 ms `BmSave`
   retry, 0.4 s Files progress poll, 250 ms `DeleteSoon` retry, 15 s drag-out watch.

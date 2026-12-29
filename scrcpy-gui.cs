@@ -155,8 +155,8 @@ namespace ScrcpyGui
         System.Windows.Forms.Timer statusTimer;
         string baseDir, adbPath, scrcpyPath;
         volatile bool depsReady;
-        // Installed scrcpy, read when dependencies are ready and after an update;
-        // null when unreadable. DexArgs needs it (#39).
+        // Installed scrcpy, stored by DepsNeeded (start-up, after an update) and
+        // after a first-run download; null when unreadable. DexArgs needs it (#39).
         volatile Version scrcpyVersion;
         volatile bool useConsoleCached;
 
@@ -787,8 +787,10 @@ namespace ScrcpyGui
                         {
                             BeginInvoke(new Action(delegate () { if (pf != null) pf.Report(m, pct); }));
                         }, out msg);
+                // DepsNeeded read the version unless scrcpy was just downloaded;
+                // set before depsReady so no DeX launch sees it missing.
+                if (need && ok) scrcpyVersion = LocalScrcpyVersion();
                 depsReady = ok;
-                if (ok) scrcpyVersion = LocalScrcpyVersion();
                 BeginInvoke(new Action(delegate ()
                 {
                     if (pf != null) { pf.Close(); pf.Dispose(); Enabled = true; Activate(); }
@@ -822,8 +824,9 @@ namespace ScrcpyGui
         bool DepsNeeded()
         {
             ResolveToolPaths();
-            if (!File.Exists(scrcpyPath) || !File.Exists(adbPath)) return true;
+            if (!File.Exists(scrcpyPath) || !File.Exists(adbPath)) { scrcpyVersion = null; return true; }
             string v = RunTool(scrcpyPath, "--version", 8000);
+            scrcpyVersion = ScrcpyVersionFrom(v);
             return v == null || v.Trim().Length == 0;
         }
 
@@ -943,9 +946,13 @@ namespace ScrcpyGui
         // First line of `scrcpy --version` is "scrcpy 4.1 <https://...>".
         Version LocalScrcpyVersion()
         {
-            string v = RunTool(scrcpyPath, "--version", 8000);
-            if (v == null) return null;
-            string[] parts = v.Trim().Split(new char[] { '\n' })[0].Trim().Split(new char[] { ' ' });
+            return ScrcpyVersionFrom(RunTool(scrcpyPath, "--version", 8000));
+        }
+
+        Version ScrcpyVersionFrom(string versionOutput)
+        {
+            if (versionOutput == null) return null;
+            string[] parts = versionOutput.Trim().Split(new char[] { '\n' })[0].Trim().Split(new char[] { ' ' });
             return parts.Length >= 2 ? ParseVer(parts[1]) : null;
         }
 
@@ -1053,7 +1060,6 @@ namespace ScrcpyGui
                     BeginInvoke(new Action(delegate () { pf.Report(m, pct); }));
                 }, out msg, tag);
                 bool works = !DepsNeeded();
-                if (works) scrcpyVersion = LocalScrcpyVersion();
                 BeginInvoke(new Action(delegate ()
                 {
                     pf.Close(); pf.Dispose(); Enabled = true; Activate();
