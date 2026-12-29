@@ -22,6 +22,7 @@ change.
 | A8 | Leave the app open | Top bar shows "ADB: running/stopped  scrcpy: N", updated every 5 s from the process list. |
 | A9 | Start after a Mirror was opened in an earlier run | "Reconnect <name>" button in the top bar. |
 | A10 | Start when the data folder cannot be created (profile build) | Console: "Data folder could not be created: <path>". |
+| A11 | Any start, then leave the app idle | Status line "Ready - scrcpy <version>" (the installed scrcpy); after Check for scrcpy updates installs one, the new version; "Ready" alone when the version cannot be read. scrcpy unavailable (A5, or an update that fails and leaves it missing): "scrcpy not found". |
 
 ## B. Bookmarks tab
 
@@ -79,7 +80,7 @@ Used by Mirror, DeX, Crop and Files on a bookmark, by Mirror all and by Reconnec
 |---|---|---|
 | M1 | Open any window | Title `[label] role`. Label: the bookmark name when the serial or IP matches a bookmark, else the serial or IP. |
 | M2 | Change a setting tick, then open a window | Used at once, saved or not: no audio unless "Route audio to PC"; `--no-window-aspect-ratio-lock` when unlocked; `--render-fit` unless Letterbox; `--mouse-bind=++++:bhsn` when forwarding clicks; `--hwdec=disabled` when hardware decoding is off; session mode no-timeout adds `--screen-off-timeout=2147483`, screen-off also `--turn-screen-off`. |
-| M3 | Open a DeX window | `--new-display=<resolution>/<dpi>` from the Settings fields as currently typed, plus `--flex-display` when Flex is ticked and `--display-ime-policy=hide` when Hide on-screen keyboard in DeX is ticked. **Pending:** #21. |
+| M3 | Open a DeX window | `--new-display=<resolution>/<dpi>` from the Settings fields as currently typed, plus `--flex-display` when Flex is ticked and `--display-ime-policy=hide` when Hide on-screen keyboard in DeX is ticked; `--vd-desktop-mode` when the installed scrcpy is 5.2 or later (apps in floating windows on Android 17). **Pending:** #21. |
 | M4 | scrcpy refuses to start | Within 2.5 s, console and status line: "scrcpy closed at once (exit code N). Tick "Show scrcpy console" in Settings and launch again to see the reason." |
 | M5 | "Show scrcpy console" ticked | scrcpy starts with its own console window. |
 | M6 | Open a Mirror after Save layout or Crop | Opens at the saved layout and with the saved crop (L4, C3). |

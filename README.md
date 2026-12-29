@@ -15,7 +15,7 @@ The code is LLM-generated — see [AI-generated code](#ai-generated-code). Free 
 - **File explorer** — two-pane ADB file browser: local drives on the left, device storage on the right. Drag-and-drop both directions (including to and from Windows Explorer, with no wait before the drag), a transfer queue (new requests join while one runs, up to three in parallel) with a real byte-based progress bar, an Overwrite / Skip / Rename prompt when a name already exists, speed and time left, Cancel, shell icons, Back/Forward/Up navigation, right-click menus with transfer, new folder, copy path and delete. Opened with **Files** in a bookmark's right-click menu.
 - **Window geometry** — "Save layout" in the main window records the position and size of every open mirror and DeX window at once, and restores them on the next launch. DeX windows share one saved layout per device.
 - **Settings** — persistent preferences (session mode, DeX resolution and DPI, audio routing, console visibility, aspect-ratio lock, window fit, click forwarding, flex DeX display, hiding the on-screen keyboard in DeX, hardware decoding).
-- **scrcpy updates** — on Windows, monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open. On Linux, use your package manager for scrcpy/adb updates.
+- **scrcpy updates** — on Windows, monthly check against the latest official scrcpy release, plus a **Check for scrcpy updates** button in Settings. Installs only with consent, never while a mirror is open. The status line shows the version in use ("Ready - scrcpy 5.2"). On Linux, use your package manager for scrcpy/adb updates.
 - **Portable files** — `bookmarks.txt` and `pref.ini` are plain text, shared with the command-line tooling and Windows Dashboard if you keep them.
 - **Minimal footprint** — standalone .exe, no installer. Windows uses .NET Framework 4.5+ (built-in on Win10/11); Linux uses Mono.
 
@@ -64,7 +64,7 @@ Then run `build-gui.bat`, followed by `build-msi.bat`. The MSI takes its version
 
 **Crop** — right-click a bookmark, Crop... The GUI takes a still of the phone screen; drag the region to keep (hold Shift to keep the screen's shape, which is a zoom with no black bars). OK saves it for that device and reopens the mirror on that region; Reset goes back to full screen. scrcpy fixes the crop when it starts, so each change reopens the window. The phone must be in its normal orientation (portrait for a phone) when the still is taken.
 
-**DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device.
+**DeX / Virtual displays** — select a device, click "DeX display". Up to 3 VDs per device. With scrcpy 5.2 or later, DeX windows get `--vd-desktop-mode`, so on Android 17 apps open in floating windows as with scrcpy 5.1 (scrcpy 5.2 made this opt-in).
 
 **Active sessions** — in the Devices panel: shows live scrcpy windows, with Kill selected / all for device / all windows.
 
