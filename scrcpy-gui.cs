@@ -273,7 +273,7 @@ namespace ScrcpyGui
             toolbar.Controls.Add(btnLast);
             toolbar.Controls.Add(tgSide);
 
-            lblStatus = new Label { Dock = DockStyle.Bottom, Height = 18, Text = "Ready" };
+            lblStatus = new Label { Dock = DockStyle.Bottom, Height = 18, Text = "" };
 
             // Slide-out panel: Devices over Active sessions. Sessions is a
             // fixed height, Devices absorbs the slack.
@@ -1064,8 +1064,8 @@ namespace ScrcpyGui
                 {
                     pf.Close(); pf.Dispose(); Enabled = true; Activate();
                     if (msg.Length > 0) AppendOutput(msg);
-                    SetBusy(false, "");
                     depsReady = works;
+                    SetBusy(false, "");
                     if (ok && works)
                         MessageBox.Show("scrcpy updated to " + tag + ".",
                             "scrcpy GUI", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1880,9 +1880,9 @@ namespace ScrcpyGui
         // Idle status line: the scrcpy version in use (#40).
         string IdleStatus()
         {
+            if (!depsReady) return "scrcpy not found";
             Version v = scrcpyVersion;
-            if (v != null) return "Ready - scrcpy " + v;
-            return depsReady ? "Ready" : "scrcpy not found";
+            return v != null ? "Ready - scrcpy " + v : "Ready";
         }
 
         void SetBusy(bool busy, string what)

@@ -22,7 +22,7 @@ change.
 | A8 | Leave the app open | Top bar shows "ADB: running/stopped  scrcpy: N", updated every 5 s from the process list. |
 | A9 | Start after a Mirror was opened in an earlier run | "Reconnect <name>" button in the top bar. |
 | A10 | Start when the data folder cannot be created (profile build) | Console: "Data folder could not be created: <path>". |
-| A11 | Any start, then leave the app idle | Status line "Ready - scrcpy <version>" (the installed scrcpy); after Check for scrcpy updates installs one, the new version. scrcpy unavailable (A5): "scrcpy not found". |
+| A11 | Any start, then leave the app idle | Status line "Ready - scrcpy <version>" (the installed scrcpy); after Check for scrcpy updates installs one, the new version; "Ready" alone when the version cannot be read. scrcpy unavailable (A5, or an update that fails and leaves it missing): "scrcpy not found". |
 
 ## B. Bookmarks tab
 
